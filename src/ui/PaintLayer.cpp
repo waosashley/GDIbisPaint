@@ -1,4 +1,5 @@
 #include "PaintLayer.hpp"
+#include "LevelExport.hpp"
 #include "Popups.hpp"
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
@@ -556,6 +557,7 @@ void PaintLayer::openMenu() {
         {"Mis dibujos", icon("folder", 22), false, [this] { openGallery(); }},
         {"Nuevo lienzo", icon("plus", 22), false, [this] { openNewCanvas(); }},
         {"Importar imagen", icon("photo", 22), false, [this] { importImage(); }},
+        {"Importar animación", icon("filter", 22), false, [this] { importAnimation(); }},
         {"Guardar PNG", icon("save", 22), false, [this] { exportPNG(); }},
         {"Pasar al nivel", icon("place", 22), false, [this] { openExport(); }},
         {"Centrar vista", icon("full", 22), false, [this] { resetView(); }},
@@ -684,6 +686,31 @@ void PaintLayer::importImage() {
         if (data.isErr()) return self->notify("No se pudo leer la imagen", NotificationIcon::Error);
         auto v = std::move(data).unwrap();
         self->importBytes({v.begin(), v.end()});
+    });
+}
+
+void PaintLayer::importAnimation() {
+    commitPending();
+    async::spawn(file::pick(file::PickMode::OpenFile, {}), [self = Ref(this)](file::PickResult res) {
+        if (!self->getParent()) return;
+        if (res.isErr()) return self->notify("No se pudo abrir el selector de archivos", NotificationIcon::Error);
+        auto path = res.unwrap();
+        if (!path) return;
+        auto data = file::readBinary(*path);
+        if (data.isErr()) return self->notify("No se pudo leer el archivo", NotificationIcon::Error);
+        auto bytes = std::move(data).unwrap();
+        auto txt = std::make_shared<std::string>(bytes.begin(), bytes.end());
+        AnimInfo a;
+        if (!readAnim(*txt, a)) return self->notify("No es una animación .gdanim", NotificationIcon::Error);
+        createQuickPopup("Animacion",
+            fmt::format("Se pondran <cy>{}</c> objetos ({:.1f} s) al comienzo del nivel.\nUsa un <cg>nivel vacio</c>, velocidad normal y modo clasico.\nPuede tardar un poco.", a.objects, a.seconds),
+            "Cancelar", "Colocar", [self, txt, a](auto, bool yes) {
+                if (!yes || !self->getParent()) return;
+                auto r = level::placeAnim(self->m_lel, a);
+                if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
+                self->notify(fmt::format("{} objetos colocados. Prueba el nivel desde el inicio", r.unwrap()), NotificationIcon::Success);
+                self->closeEditor();
+            });
     });
 }
 

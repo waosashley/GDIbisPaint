@@ -52,6 +52,7 @@ private:
     void openText();
     void openExport();
     void importImage();
+    void importAnimation();
     void importBytes(std::vector<uint8_t> data);
     void exportPNG();
     void doUndo();

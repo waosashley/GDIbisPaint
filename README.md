@@ -36,3 +36,13 @@ Los iconos se generan con `python3 tools/make_icons.py`.
 ## Nota
 
 El índice oficial de Geode no admite mods hechos con IA; este se instala a mano (`.geode`).
+
+## Animaciones desde un video
+
+```
+python3 tools/video2gd.py video.mp4 anim.gdanim --colors 34 [--fine SEGUNDO]
+python3 tools/preview_gdanim.py anim.gdanim vista.mp4 [audio.mp3]
+```
+
+`--fine` da el doble de detalle a una escena quieta con letra pequeña. El archivo `.gdanim` se coloca desde el menú del
+mod con **Importar animación**, en un nivel vacío a velocidad normal. Necesita `ffmpeg` y `numpy`.

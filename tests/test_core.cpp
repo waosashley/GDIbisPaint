@@ -1,4 +1,5 @@
 // Pruebas del motor en PC:  cmake -S tests -B build-tests && cmake --build build-tests && ./build-tests/test_core [carpeta]
+#include "../src/core/Anim.hpp"
 #include "../src/core/Brush.hpp"
 #include "../src/core/Export.hpp"
 #include "../src/core/IO.hpp"
@@ -265,6 +266,16 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < n; i++) { CHECK(inside(c[i], bar) && c[i].w >= 30); if (i) CHECK(!hit(c[i - 1], c[i])); }
             }
         }
+    }
+    { // archivo de animación
+        AnimInfo a;
+        CHECK(readAnim("GDANIM1 12 14.5\n1,211,21,@C,57,@G1@;1,1049,51,@G12@,56,0;", a) && a.groups == 12 && a.objects == 2);
+        CHECK(expandAnim(a, 996, 40) == "1,211,21,996,57,40;1,1049,51,51,56,0;");
+        for (auto bad : {"@", "@G", "@G5", "@G13@;", "@G0@;", "@X;", "@G999999@;"}) {
+            std::string t = std::string("GDANIM1 12 1\n1;") + bad;
+            CHECK(readAnim(t, a) && expandAnim(a, 1, 1).empty());
+        }
+        for (auto bad : {"", "hola", "GDANIM1 0 1\n1;", "GDANIM1 5 -1\n1;", "GDANIM1 5 1\n", "GDANIM1 5 1"}) CHECK(!readAnim(bad, a));
     }
     { // lienzo: redimensionar / voltear
         Document d(20, 10); d.edit().at(0, 0) = {9, 9, 9, 255};

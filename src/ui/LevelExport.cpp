@@ -115,4 +115,28 @@ Result<size_t> place(LevelEditorLayer* lel, paint::Image const& img, paint::Expo
     log::info("Dibujo colocado: {} objetos, canal {}, grupo {}", arr->count(), ch, st.group);
     return Ok(size_t(arr->count()));
 }
+
+Result<size_t> placeAnim(LevelEditorLayer* lel, paint::AnimInfo const& a) {
+    auto ui = lel->m_editorUI;
+    if (!ui) return Err("El editor no está listo");
+    int ch = findChannels(lel, 1);
+    if (!ch) return Err("No quedan canales de color libres en el nivel");
+    // Grupos seguidos por encima de todos los que ya usa el nivel (en objetos o como objetivo de triggers)
+    int top = 0;
+    for (auto o : CCArrayExt<GameObject*>(lel->m_objects)) {
+        if (o->m_groups) for (int i = 0; i < std::min<int>(o->m_groupCount, 10); i++) top = std::max<int>(top, (*o->m_groups)[i]);
+        if (auto e = typeinfo_cast<EffectGameObject*>(o)) top = std::max({top, e->m_targetGroupID, e->m_centerGroupID});
+    }
+    if (top + a.groups > 9999) return Err("No quedan grupos libres en el nivel");
+    auto str = paint::expandAnim(a, ch, top + 1);
+    if (str.empty()) return Err("El archivo de animación está dañado");
+    setupChannels(lel, ch, 1);
+    ui->deselectAll();
+    auto arr = lel->createObjectsFromString(str, true, true);
+    if (!arr || !arr->count()) return Err("El juego no pudo crear los objetos");
+    lel->addToUndoList(UndoObject::createWithArray(arr, UndoCommand::Paste), false);
+    ui->updateButtons();
+    log::info("Animación: {} de {} objetos, canal {}, grupos {}-{}", arr->count(), a.objects, ch, top + 1, top + a.groups);
+    return Ok(size_t(arr->count()));
+}
 }
