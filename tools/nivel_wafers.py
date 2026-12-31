@@ -116,7 +116,9 @@ def windows(sec, lay, clicks):
 
 def cube_try(arg):
     (t0, ck, end), seed = arg; rng = random.Random(seed); lay = cube_gen((t0, end), ck, rng)
-    if not lay or cube_run((t0, end), lay, ck)[0]: return None
+    if not lay: return None
+    e, pt = cube_run((t0, end), lay, ck)
+    if e or pt[-1][1] > 110: return None       # muy alto para el portal: movería el suelo del modo siguiente
     for i in range(len(ck)):           # descarta pronto si un toque no perdona 30 ms por lado
         for d in (-.03, .03):
             c = ck[:]; c[i] += d
