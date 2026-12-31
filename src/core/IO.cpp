@@ -74,7 +74,7 @@ std::unique_ptr<Document> loadProject(uint8_t const* p, size_t n) {
     return d;
 }
 
-std::vector<uint8_t> encodePNG(Image const& img) {
+static std::vector<uint8_t> writePNG(Image const& img, bool small) {
     auto crc = [](uint8_t const* p, size_t n) {
         uint32_t c = ~0u;
         while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; }
@@ -83,7 +83,13 @@ std::vector<uint8_t> encodePNG(Image const& img) {
     std::vector<uint8_t> raw;
     for (int y = 0; y < img.h; y++) {
         raw.push_back(0);
-        for (int x = 0; x < img.w; x++) { auto p = img.at(x, y); raw.insert(raw.end(), {p.r, p.g, p.b, p.a}); }
+        for (int x = 0; x < img.w; x++) {
+            auto p = img.at(x, y);
+            if (!small) { raw.insert(raw.end(), {p.r, p.g, p.b, p.a}); continue; }
+            static int const Bayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+            int d = Bayer[(y & 3) * 4 + (x & 3)] * 16 + 8;                          // 0..255: reparte el redondeo
+            raw.push_back(uint8_t(((p.r * 5 + d) / 256) * 42 + ((p.g * 6 + d) / 256) * 6 + (p.b * 5 + d) / 256));
+        }
     }
     W z; // zlib sin compresión: simple y siempre válido
     z.u(0x78); z.u(1);
@@ -106,8 +112,16 @@ std::vector<uint8_t> encodePNG(Image const& img) {
         o.b.insert(o.b.end(), d.begin(), d.end());
         o.be(crc(&o.b[st], o.b.size() - st));
     };
-    W h; h.be(img.w); h.be(img.h); h.u(8); h.u(6); h.u(0); h.u(0); h.u(0);
-    chunk("IHDR", h.b); chunk("IDAT", z.b); chunk("IEND", {});
+    W h; h.be(img.w); h.be(img.h); h.u(8); h.u(small ? 3 : 6); h.u(0); h.u(0); h.u(0);
+    chunk("IHDR", h.b);
+    if (small) {
+        std::vector<uint8_t> pal;
+        for (int r = 0; r < 6; r++) for (int g = 0; g < 7; g++) for (int b = 0; b < 6; b++) pal.insert(pal.end(), {uint8_t(r * 51), uint8_t(g * 255 / 6), uint8_t(b * 51)});
+        chunk("PLTE", pal);
+    }
+    chunk("IDAT", z.b); chunk("IEND", {});
     return o.b;
 }
+std::vector<uint8_t> encodePNG(Image const& img) { return writePNG(img, false); }
+std::vector<uint8_t> encodePNG8(Image const& img) { return writePNG(img, true); }
 } // namespace paint

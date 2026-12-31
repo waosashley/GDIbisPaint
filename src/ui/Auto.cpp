@@ -9,7 +9,7 @@ using namespace geode::prelude;
 
 namespace autotest {
 namespace {
-constexpr int CapW = 320, CapH = 144, CapCols = 8, CapMax = 64;
+constexpr int CapW = 256, CapH = 116, CapCols = 4, CapMax = 64;
 
 struct Bot {
     std::vector<std::pair<float, bool>> taps;   // x del jugador, pulsar o soltar
@@ -178,20 +178,31 @@ class Runner : public CCNode {
         m_timer = 0;
         m_lel->m_editorUI->onPlaytest(nullptr);
     }
+    // Las capturas van en hojas de 16 y de una en una: todas juntas tardaban demasiado con datos móviles
+    void sendShots(size_t from, int sheetNo, bool again) {
+        if (from >= m_shots.size()) {
+            m_shots.clear();
+            say("Autoprueba enviada", NotificationIcon::Success);
+            return idle(10);
+        }
+        size_t n = std::min<size_t>(CapCols * CapCols, m_shots.size() - from);
+        paint::Image sheet(CapW * CapCols, CapH * int((n + CapCols - 1) / CapCols));
+        for (size_t i = 0; i < n; i++) {
+            auto const& s = m_shots[from + i];
+            if (s.w != CapW || s.h != CapH) continue;
+            for (int y = 0; y < CapH; y++) std::copy_n(&s.px[size_t(y) * CapW], CapW, &sheet.px[(i / CapCols * CapH + y) * size_t(sheet.w) + i % CapCols * CapW]);
+        }
+        m_busy = 0;
+        link::upload(fmt::format("{}.{}.captura.png", m_name.substr(0, m_name.size() - 7), sheetNo), paint::encodePNG8(sheet), [self = Ref(this), from, n, sheetNo, again](bool ok) {
+            if (!self->getParent()) return;
+            if (!ok && again) { self->say("No se pudieron enviar las capturas", NotificationIcon::Warning); self->m_shots.clear(); return self->idle(10); }
+            ok ? self->sendShots(from + n, sheetNo + 1, false) : self->sendShots(from, sheetNo, true);
+        });
+    }
     void done() {
         restore();
-        std::string cap;
-        if (!m_shots.empty()) {
-            int rows = int(m_shots.size() + CapCols - 1) / CapCols;
-            paint::Image sheet(CapW * CapCols, CapH * rows);
-            for (size_t i = 0; i < m_shots.size(); i++) for (int y = 0; y < CapH; y++)
-                std::copy_n(&m_shots[i].px[size_t(y) * CapW], CapW, &sheet.px[(i / CapCols * CapH + y) * size_t(sheet.w) + i % CapCols * CapW]);
-            m_shots.clear();
-            cap = m_name.substr(0, m_name.size() - 7) + ".captura.png";
-            link::upload(cap, paint::encodePNG(sheet));
-        }
-        say("Autoprueba enviada", NotificationIcon::Success);
-        idle(10);
+        m_state = State::Busy;
+        sendShots(0, 1, false);
     }
 public:
     // Vale un nivel vacío o uno que puso este modo y sigue con los mismos objetos
@@ -221,8 +232,8 @@ public:
         removeFromParent();
     }
     void update(float dt) override {
-        if (m_state == State::Busy) {           // sin respuesta en dos minutos: se vuelve a intentar
-            if ((m_busy += dt) > 120) { m_busy = 0; idle(10); }
+        if (m_state == State::Busy) {           // sin respuesta en tres minutos: se vuelve a intentar
+            if ((m_busy += dt) > 200) { m_busy = 0; idle(10); }
             return;
         }
         m_busy = 0;

@@ -4,7 +4,7 @@
     "gd": { "android": "2.2091" },
     "id": "waosashley.gdibispaint",
     "name": "GD Ibis Paint",
-    "version": "v1.4.0",
+    "version": "v1.4.1",
     "developer": "waosashley",
     "description": "Lienzo de dibujo con capas, pinceles, cubo e importar imagenes dentro del editor.",
     "tags": ["editor", "utility"],

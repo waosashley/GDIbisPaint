@@ -67,7 +67,7 @@ def body(name, mode, pose):
 def ship(name): return halo(shape(SHIP), 1.55, base=-15)+ascii_art(SHIP, colors(name), 1.55, base=-15, z=45)
 
 MANGO = ["........KKK.KK..", ".......KVVVKTK..", "......KVVVVKTK..", ".....KKKKKKKKKK.", "...KKMMMMMMMMMK.", "..KMMLLMMMMMMMMK", ".KMMLLMMMMMMMMMK", ".KMLLMMMMMMMMMDK", "KMMLMMMMMMMMMMDK", "KMMMMMMMMMMMMDDK", "KMMMMMMMMMMMDDK.", "KBMMMMMMMMMDDK..", "KBBMMMMMMDDDK...", ".KBBBMMDDDKK....", "..KKBBDDKK......", "....KKKK........"]
-FRUIT = {"amarillo": (255, 206, 40), "rosa": (255, 118, 196), "rojo": (240, 62, 50), "verde": (96, 220, 74), "dash": (40, 226, 168)}
+FRUIT = {"arana": (170, 90, 240), "amarillo": (255, 206, 40), "rosa": (255, 118, 196), "rojo": (240, 62, 50), "verde": (96, 220, 74), "dash": (40, 226, 168)}
 def mango(kind):
     c = FRUIT[kind]; d = tuple(int(v*.74) for v in c); l = tuple(int(v+(255-v)*.6) for v in c)
     r = ascii_art(MANGO, {"K": K, "M": c, "D": d, "L": l, "B": tuple(int(a*.75+b*.25) for a, b in zip(c, (255, 90, 30))), "V": (70, 170, 60), "T": (120, 78, 40)}, 2.3, base=-18)

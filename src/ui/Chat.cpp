@@ -62,6 +62,7 @@ public:
         float w = m_size.width, h = m_size.height;
         m_mainLayer->addChild(ui::panel({12, 48, w - 24, h - 92}, {30, 30, 34}));
         m_list = ScrollLayer::create({w - 24, h - 92});
+        m_list->setAnchorPoint({0, 0});                 // la lista viene centrada en su posición
         m_list->setPosition({12, 48});
         m_mainLayer->addChild(m_list, 1);
         m_input = TextInput::create(w - 136, "Escribe aquí", "geode.loader/mdFont.fnt");

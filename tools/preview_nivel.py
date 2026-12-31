@@ -16,7 +16,7 @@ for i, o in enumerate(body.strip(";").split(";")):
     elif k == "211":
         h, s, l = [float(q) for q in d["43"].split("a")[:3]]; c = tuple(round(255*q) for q in colorsys.hsv_to_rgb(h % 360/360, s, l))
         objs.append((int(d["24"]), int(d["25"]), i, x, y, float(d["128"])*30, float(d["129"])*30, c, g, float(d.get("6", 0))*1000 if d.get("6") else 0))
-    elif k in ("8", "36", "141", "1022", "1333", "1704", "200", "201", "203", "1331", "35", "12", "13", "660", "202"): objs.append((5, 3, i, x, y, 30, 30, (255, 255, 255), g, -8 if k == "8" and d.get("6") == "180" else int(k)))
+    elif k in ("8", "36", "141", "1022", "1333", "1704", "200", "201", "203", "1331", "35", "12", "13", "660", "202", "140", "1706", "1707"): objs.append((5, 3, i, x, y, 30, 30, (255, 255, 255), g, -8 if k == "8" and d.get("6") == "180" else int(k)))
     if k == "899" and d["23"] == "1000": bg = tuple(int(d[q]) for q in "789")
 tt = [q[0] for q in path]; objs.sort(); ev.sort(key=lambda e: e[:2]); print("objetos por tipo:", seen)
 ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", sys.argv[4],
@@ -55,7 +55,9 @@ for f in range(round(dur*FPS)):
                 m = r/2; yy = e+r if kind == 8 else j-1-r
                 if 0 <= yy < H: im[yy, max(0, int(a+30-m)):max(0, int(a+30+m))] = (255, 255, 255) if r > 56 or m < 3 else (0, 0, 0); im[yy, max(0, int(a+30-m)):max(0, int(a+33-m))] = 255; im[yy, max(0, int(a+27+m)):max(0, int(a+30+m))] = 255
         elif kind in (36, 141, 1022, 1333, 1704): Y, Xx = np.ogrid[:H, :W]; m = (Y-(e+30))**2+(Xx-(a+30))**2 < 30**2; im[m] = {36: (255, 230, 40), 141: (255, 110, 220), 1022: (70, 255, 90), 1333: (255, 60, 40), 1704: (0, 255, 170)}[kind]
-        elif kind == 35: im[gy-8:gy, max(0, a):max(0, b)] = (255, 230, 40)
+        elif kind in (35, 140): m = round((CY-y)*K+H/2); im[m-5:m+5, max(0, a+5):max(0, b-5)] = (255, 230, 40) if kind == 35 else (255, 110, 220)
+        elif kind in (1706, 1707):               # sierra: gira
+            R = 2*(21.6 if kind == 1706 else 12); Y, Xx = np.ogrid[:H, :W]; u, w0 = Xx-(a+30), Y-(e+30); q0 = np.hypot(u, w0); m = q0 < R*(.88+.12*np.sign(np.sin(8*np.arctan2(w0, u)+t*9))); im[m & (q0 > R*.8-3)] = (255, 255, 255); im[m & (q0 < R*.88-3)] = 0; im[q0 < 5] = (255, 255, 255)
         elif kind in (12, 13, 660, 200, 201, 202, 203, 1331): im[max(0, e-60):j+60, max(0, a+15):max(0, b-15)] = {12: (80, 255, 120), 13: (255, 120, 220), 660: (80, 220, 255), 200: (255, 160, 40), 201: (90, 160, 255), 202: (90, 255, 120), 203: (255, 120, 255), 1331: (190, 90, 255)}[kind]
         else: im[max(0, e):max(0, j), max(0, a):max(0, b)] = c
     q = min(len(path)-1, max(0, np.searchsorted(tt, t))); y, mode, grav = path[q][1:]; a = round(-CAM*K+W/2)-30; e = round((CY-y-30)*K+H/2)
