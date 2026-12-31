@@ -3,6 +3,7 @@
   python3 tools/nivel_wafers.py video_12fps.mp4 nivel.gdanim [recorrido.json]
 El video va por escenas: cada una espera en el punto del nivel donde le toca y avanza pegada al jugador."""
 import argparse, json, multiprocessing, random, sys
+import arte as A
 import gameplay as P
 import video2gd as V
 
@@ -148,18 +149,43 @@ def main():
         cells = lambda a, b: [a+15+30*i for i in range(int((b-a)//30))]+([b-15] if (b-a) % 30 > .5 else []) if b-a >= 30 else [(a+b)/2]
         k = min(1, (y1-y0)/30)
         for x in cells(x0, x1):
-            for y in cells(y0, y1): out.append(f"1,1,2,{x:.3f},3,{y:.3f},24,5,25,1,20,1,64,1,67,1" + (f",128,1,129,{k:.3f}" if k < 1 else "") + ";")
-        box((x0+x1)/2, (y0+y1)/2, x1-x0, y1-y0, BLACK, 5, 2, [], 1)
-        box((x0+x1)/2, edge, x1-x0, 4, NEON, 5, 4, [g], 1)
-        for x in (x0+1, x1-1): box(x, (y0+y1)/2, 2, y1-y0, NEON, 5, 3, [g], 1)
+            for y in cells(y0, y1): out.append(f"1,1,2,{x:.3f},3,{y:.3f},24,5,25,1,20,1,64,1,67,1,135,1" + (f",128,1,129,{k:.3f}" if k < 1 else "") + ";")
+        roof = 5
+        for x, y, w, h, c, z in A.block(x0, x1, y0, y1, y0 > 0, int(x0)//7): box(x, y, w, h, V.hsv(c), 5, z, [g] if z == roof and c != A.K else [], 1)
     cols = [(255, 255, 90), (90, 235, 255), (150, 255, 130), (255, 255, 255)]
     def flash(t, g, c, hold=.05, fade=.3): trig(X(t), 1006, f"51,@G{g}@,52,1,45,0,46,{hold},47,{fade},7,{c[0]},8,{c[1]},9,{c[2]}")
     def lit(t):                 # el bloque que toca se enciende justo en su golpe
         g = group(); flash(t, g, cols[ng % 3], .12, .4); return g
     for x0, x1, y0, y1, t in solids: solid(x0, x1, y0, y1, y1-2 if y0 == 0 else y0+2, lit(t) if t else neon)
-    for x, side in spikes: out.append(f"1,8,2,{x:.3f},3,{15 if side > 0 else P.C-15},6,{0 if side > 0 else 180},24,5,25,3,20,1,64,1,67,1;")
+    def draw(rs, x, y, z, groups, order=0):
+        for dx, dy, w, h, c, q in rs: box(x+dx, y+dy, w, h, V.hsv(c), z, order+q, groups, 1)
+    for i, (x, side) in enumerate(spikes):              # el pincho real va oculto; encima, un lápiz
+        out.append(f"1,8,2,{x:.3f},3,{15 if side > 0 else P.C-15},6,{0 if side > 0 else 180},24,5,25,3,20,1,64,1,67,1,135,1;")
+        r = A.pencil(i); draw(r if side > 0 else A.flip(r), x, 0 if side > 0 else P.C, 5, [], 10)
     ORB = {"amarillo": 36, "rosa": 141, "rojo": 1333, "verde": 1022, "dash": 1704}
-    for x, y, k in orbs: out.append(f"1,{ORB[k]},2,{x:.3f},3,{y:.2f},20,1,64,1,67,1,36,1;")
+    for x, y, k in orbs:                                # el orbe real va oculto; encima, un mango de su color
+        out.append(f"1,{ORB[k]},2,{x:.3f},3,{y:.2f},20,1,64,1,67,1,36,1,135,1;"); g = group(); flash(T(x), g, (255, 255, 255), .03, .25); draw(A.mango(k), x, y, 5, [g], 20)
+    x = 0
+    while x < X(END)+500:                               # piso de baldosas
+        box(x+30, -24, 57, 34, V.hsv((214, 204, 190) if x//60 % 2 else (188, 176, 164)), -1, 3, [], 1); box(x+30, -4.5, 60, 5, V.hsv((120, 84, 70)), -1, 4, [], 1); x += 60
+    # --- dokis: el jugador original se oculta y ellas lo siguen en X y en Y
+    trig(1, 1612, "62,0"); pl = group(); trig(1, 901, f"51,@G{pl}@,58,1,59,1,10,{END+1:.2f},30,0,28,0,29,0")
+    CAST = [(0, "monica"), (6.9, "yasuri"), (10.12, "natasha"), (13.15, "monica"), (16.95, "saori"), (20.5, "natasha"), (22.55, "yasuri"), (24.3, "monica")]
+    spans = {}; run = -1; before = None
+    for t, _, mode, g in path:
+        if mode != before: run += 1; before = mode          # cada cambio de modo trae a la siguiente doki
+        key = (CAST[run][1], mode, g)
+        q = spans.setdefault(key, [])
+        if q and t-q[-1][1] < .01: q[-1][1] = t
+        else: q.append([t, t])
+    assert run+1 == len(CAST), "faltan o sobran dokis"
+    for (name, mode, g), iv in spans.items():
+        gr = group(); r = A.doki(name, mode); draw(r if g > 0 else A.flip(r), 1, 15, 5, [gr, pl], 50)
+        if iv[0][0] > .02: trig(1, 1049, f"51,@G{gr}@,56,0")
+        for t0, t1 in iv:
+            if t0 > .02: trig(X(t0), 1049, f"51,@G{gr}@,56,1")
+            if t1 < END-.02: trig(X(t1+1/240), 1049, f"51,@G{gr}@,56,0")
+    print("  dokis:", {" ".join(map(str, k)): len(v) for k, v in spans.items()})
     at = lambda t: next(q[1] for q in path if q[0] >= t)+15        # los portales van en la trayectoria, no en el suelo
     modes = [(SHIP[0], 13), (SHIP[1], 12), (WAVE[0][2], 12)]+[(w[0], 660) for w in WAVE]+[(w[0], 1331) for w in SPIDER]
     for t, i in modes+[(t, {.5: 200, 1: 201, 2: 202, 3: 203}[v]) for t, v in SPEEDS[1:]]:

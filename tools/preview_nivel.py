@@ -10,6 +10,7 @@ objs, ev, seen, moved = [], [], {}, {}
 for i, o in enumerate(body.strip(";").split(";")):
     v = o.split(","); d = dict(zip(v[::2], v[1::2])); k = d["1"]; seen[k] = seen.get(k, 0)+1
     g = [int(q) for q in re.findall(r"\d+", d.get("57", ""))]; x, y = float(d["2"]), float(d["3"])
+    if d.get("135") == "1": continue
     if k in ("1049", "901", "1006"): ev.append((x, i, k, int(d["51"].strip("@G")), d))
     elif k == "211":
         h, s, l = [float(q) for q in d["43"].split("a")[:3]]; c = tuple(round(255*q) for q in colorsys.hsv_to_rgb(h % 360/360, s, l))
@@ -19,7 +20,7 @@ for i, o in enumerate(body.strip(";").split(";")):
 tt = [q[0] for q in path]; objs.sort(); ev.sort(key=lambda e: e[:2]); print("objetos por tipo:", seen)
 ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", sys.argv[4],
      "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", sys.argv[3]], stdin=subprocess.PIPE)
-off, off_x, lock, pulse = set(), {}, {}, {}; i = 0; peak = 0
+off, follow, lock, pulse = set(), set(), {}, {}; i = 0; peak = 0
 def advance(g, p):
     a, b = lock[g]; return max(0, min(p, b)-a)
 for f in range(round(dur*FPS)):
@@ -27,13 +28,20 @@ for f in range(round(dur*FPS)):
     while i < len(ev) and ev[i][0] <= p:
         x, _, k, g, d = ev[i]; i += 1
         if k == "1049": (off.discard if d["56"] == "1" else off.add)(g)
-        elif k == "901": lock[g] = (x, X(T(x)+float(d["10"])))
+        elif k == "901": follow.update([g] if d.get("59") == "1" else []); lock[g] = (x, X(T(x)+float(d["10"])))
         else: pulse[g] = (t, tuple(int(d[q]) for q in "789"))
-    im = np.zeros((H, W, 3), np.uint8); im[:] = bg; gy = round((CY-0)*K+H/2); im[gy:] = (14, 10, 18); n = 0
+    py = path[min(len(path)-1, int(np.searchsorted(tt, t)))][1]; im = np.zeros((H, W, 3), np.uint8); im[:] = bg; gy = round((CY-0)*K+H/2); im[gy:] = (14, 10, 18); n = 0
+    q = min(len(path)-1, max(0, np.searchsorted(tt, t))); y, mode, grav = path[q][1:]; a = round(-CAM*K+W/2)-30; e = round((CY-y-30)*K+H/2)
+    if mode == "wave":
+        for b in range(q, max(0, q-200), -1):       # estela
+            if path[b][2] != "wave": break
+            u = round((X(path[b][0])-cx)*K+W/2); w = round((CY-path[b][1]-15)*K+H/2); im[max(0, w-5):w+5, max(0, u-3):max(0, u+3)] = (90, 235, 255)
+        if "1612" not in seen: im[e+18:e+42, a+18:a+42] = (255, 255, 255)
     for z, o, _, x, y, w, h, c, g, kind in objs:
         if any(q in off for q in g): continue
         for q in g:
             if q in lock: x += advance(q, p)
+            if q in follow: y += py
             if q in pulse and t-pulse[q][0] < .35: a = 1-(t-pulse[q][0])/.35; c = tuple(int(u*(1-a)+r*a) for u, r in zip(c, pulse[q][1]))
         a, b = round((x-w/2-cx)*K+W/2), round((x+w/2-cx)*K+W/2); e, j = round((CY-y-h/2)*K+H/2), round((CY-y+h/2)*K+H/2)
         if b <= 0 or a >= W or j <= 0 or e >= H: continue
@@ -47,12 +55,8 @@ for f in range(round(dur*FPS)):
         elif kind in (12, 13, 660, 200, 201, 202, 203, 1331): im[max(0, e-60):j+60, max(0, a+15):max(0, b-15)] = {12: (80, 255, 120), 13: (255, 120, 220), 660: (80, 220, 255), 200: (255, 160, 40), 201: (90, 160, 255), 202: (90, 255, 120), 203: (255, 120, 255), 1331: (190, 90, 255)}[kind]
         else: im[max(0, e):max(0, j), max(0, a):max(0, b)] = c
     q = min(len(path)-1, max(0, np.searchsorted(tt, t))); y, mode, grav = path[q][1:]; a = round(-CAM*K+W/2)-30; e = round((CY-y-30)*K+H/2)
-    if mode == "wave":
-        for b in range(q, max(0, q-200), -1):       # estela
-            if path[b][2] != "wave": break
-            u = round((X(path[b][0])-cx)*K+W/2); w = round((CY-path[b][1]-15)*K+H/2); im[max(0, w-5):w+5, max(0, u-3):max(0, u+3)] = (90, 235, 255)
-        im[e+18:e+42, a+18:a+42] = (255, 255, 255)
-    else:
+    if mode == "wave": pass
+    elif "1612" not in seen:
         if mode == "nave": im[e+44:e+62, a-14:a+74] = (255, 120, 220)
         im[e:e+60, a:a+60] = 0; im[e+4:e+56, a+4:a+56] = (90, 235, 255); im[e+18:e+42, a+18:a+42] = 0
         if mode == "arana": im[e+4:e+56, a+4:a+56] = (190, 90, 255); im[e+14:e+26, a+12:a+48] = 255
