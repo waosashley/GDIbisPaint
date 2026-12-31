@@ -1,0 +1,96 @@
+name: Compilar
+on:
+  workflow_dispatch:
+  push:
+    paths: [src/**, resources/**, tests/**, tools/simbolos/**, CMakeLists.txt, mod.json, about.md, logo.png, .github/workflows/compilar.yml]
+permissions:
+  contents: read
+concurrency:
+  group: compilar-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GEODE: v6.2.0
+  CLI: v4.0.2
+  BINDINGS: 761093ae54525edd1ffb291e393fd7e91cacea79
+  NDK: /usr/local/lib/android/sdk/ndk/29.0.14206865
+
+jobs:
+  pruebas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        san: ["OFF", "ON"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cmake -S tests -B build-tests -G Ninja -DSAN=${{ matrix.san }} && cmake --build build-tests
+      - run: build-tests/test_core
+
+  mod:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { bits: 64, abi: arm64-v8a, destino: Android64 }
+          - { bits: 32, abi: armeabi-v7a, destino: Android32 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: geode-sdk/bindings
+          ref: ${{ env.BINDINGS }}
+          path: .cache/bindings
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/cpm
+          key: cpm-${{ matrix.bits }}-${{ env.GEODE }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: cpm-${{ matrix.bits }}-${{ env.GEODE }}-
+      - name: Geode
+        run: |
+          C=$PWD/.cache; mkdir -p $C/cli $C/perfil/geode/mods
+          curl -fsSL -o $C/cli.zip https://github.com/geode-sdk/cli/releases/download/$CLI/geode-cli-$CLI-linux.zip
+          unzip -q $C/cli.zip -d $C/cli; chmod +x $C/cli/geode; echo "$C/cli" >> "$GITHUB_PATH"
+          git clone -q --depth 1 --branch $GEODE https://github.com/geode-sdk/geode $C/geode
+          mkdir -p $C/geode/bin/${GEODE#v}
+          curl -fsSL -o $C/bin.zip https://github.com/geode-sdk/geode/releases/download/$GEODE/geode-$GEODE-android${{ matrix.bits }}.zip
+          unzip -q $C/bin.zip -d $C/geode/bin/${GEODE#v}
+          $C/cli/geode profile add --name acciones $C/perfil/GeometryDash.exe win
+          { echo "GEODE_SDK=$C/geode"; echo "CPM_SOURCE_CACHE=$C/cpm"; } >> "$GITHUB_ENV"
+      - name: Compilar
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=${{ matrix.abi }} -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_shared -DGEODE_BINDINGS_REPO_PATH=$PWD/.cache/bindings -DGEODE_DONT_INSTALL_MODS=ON -DGEODE_TARGET_PLATFORM=${{ matrix.destino }}
+          cmake --build build --parallel
+      - name: Símbolos
+        run: bash tools/simbolos/revisar.sh ${{ matrix.bits }} build/waosashley.gdibispaint.android${{ matrix.bits }}.so
+      - run: mkdir salida && cp build/waosashley.gdibispaint.geode salida/${{ matrix.bits }}.geode
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parte-${{ matrix.bits }}
+          path: salida/${{ matrix.bits }}.geode
+          retention-days: 3
+          if-no-files-found: error
+
+  unir:
+    needs: [pruebas, mod]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - name: Unir 64 y 32 bits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download ${{ github.run_id }} -R ${{ github.repository }} -p 'parte-*' -D partes
+          curl -fsSL -o cli.zip https://github.com/geode-sdk/cli/releases/download/$CLI/geode-cli-$CLI-linux.zip
+          unzip -q cli.zip -d cli; chmod +x cli/geode
+          F=waosashley.gdibispaint.geode; cp partes/parte-64/64.geode $F
+          cli/geode package merge $F partes/parte-32/32.geode
+          for A in 64 32; do cmp <(unzip -p $F waosashley.gdibispaint.android$A.so) <(unzip -p partes/parte-$A/$A.geode waosashley.gdibispaint.android$A.so); done
+          unzip -p $F mod.json | jq -r .version; sha256sum $F
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: waosashley.gdibispaint
+          path: waosashley.gdibispaint.geode
+          if-no-files-found: error
