@@ -257,26 +257,44 @@ void song(GJGameLevel* level, std::string const& file, std::function<void(Result
         if (!mp3) return done(Err("El audio del servidor no es un MP3"));
         auto mine = [](int id) { return Mod::get()->getSavedValue<bool>("cancion-" + std::to_string(id), false); };
         if (level->m_songID > 0 && !mine(level->m_songID)) return done(Ok(Song::Kept));
-        // El número sale del contenido: otro audio es otro número. Entre 9.000.000 y 9.899.999 no hay canciones de Newgrounds
-        // ni de la biblioteca del juego; si aun así hay un archivo que no puso el mod, se busca otro hueco
-        uint32_t h = 2166136261u;
-        for (auto c : d) h = (h ^ c) * 16777619u;
-        int id = 9000000 + int(h % 900000);
-        auto m = MusicDownloadManager::sharedState();
-        std::error_code ec;
-        std::filesystem::path path;
-        for (int i = 0;; i++, id++) {
-            if (i == 20) return done(Err("No hay sitio para guardar el audio"));
-            path = std::string(m->pathForSong(id));
-            if (mine(id) || !std::filesystem::exists(path, ec)) break;
-        }
-        if (auto w = file::writeBinary(path.string(), d); w.isErr()) return done(Err("No se pudo guardar el audio"));
-        Mod::get()->setSavedValue("cancion-" + std::to_string(id), true);
-        if (auto info = SongInfoObject::create(id, name.substr(0, name.size() - 4), "Claude", 0, float(d.size()) / 1048576.f, "", 0, "", false, 0, 0))
-            m->m_songObjects->setObject(info, std::to_string(id));
-        level->m_songID = id;
-        level->m_songIDs = "";
-        done(Ok(Song::Set));
+        // <nombre>.cancion.json {id, nombre, artista}: número de una canción real, para poder publicar el nivel
+        auto stem = name.substr(0, name.size() - 4);
+        fetch(stem + ".cancion.json", [level, stem, done, mine, d = d](Result<std::string> r) {
+            int real = 0;
+            std::string title = stem, artist = "Claude";
+            if (r.isOk()) if (auto js = matjson::parse(r.unwrap()); js.isOk()) {
+                auto const& o = js.unwrap();
+                real = int(o["id"].asInt().unwrapOr(0));
+                title = o["nombre"].asString().unwrapOr(title);
+                artist = o["artista"].asString().unwrapOr(artist);
+            }
+            auto m = MusicDownloadManager::sharedState();
+            std::error_code ec;
+            std::filesystem::path path;
+            int id = real;
+            if (real > 0) {
+                path = std::string(m->pathForSong(id));
+                if (!mine(id) && std::filesystem::exists(path, ec)) return done(Err("Ya tienes descargada la cancion " + std::to_string(id) + ": borrala y prueba otra vez"));
+            } else {
+                // Sin número, sale del contenido: otro audio es otro número. Entre 9.000.000 y 9.899.999 no hay canciones de
+                // Newgrounds ni de la biblioteca del juego; si aun así hay un archivo que no puso el mod, se busca otro hueco
+                uint32_t h = 2166136261u;
+                for (auto c : d) h = (h ^ c) * 16777619u;
+                id = 9000000 + int(h % 900000);
+                for (int i = 0;; i++, id++) {
+                    if (i == 20) return done(Err("No hay sitio para guardar el audio"));
+                    path = std::string(m->pathForSong(id));
+                    if (mine(id) || !std::filesystem::exists(path, ec)) break;
+                }
+            }
+            if (auto w = file::writeBinary(path.string(), d); w.isErr()) return done(Err("No se pudo guardar el audio"));
+            Mod::get()->setSavedValue("cancion-" + std::to_string(id), true);
+            if (auto info = SongInfoObject::create(id, title, artist, 0, float(d.size()) / 1048576.f, "", 0, "", false, 0, 0))
+                m->m_songObjects->setObject(info, std::to_string(id));
+            level->m_songID = id;
+            level->m_songIDs = "";
+            done(Ok(Song::Set));
+        });
     });
 }
 void follow(GJGameLevel* level, std::string const& file) {
