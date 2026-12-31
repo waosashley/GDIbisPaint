@@ -82,14 +82,21 @@ class Runner : public CCNode {
     float m_busy = 0, m_timer = 0, m_shotAt = 0, m_length = 0;
     size_t m_placed = 0;
     bool m_oldIgnore = false;
+    bool m_play = true;
     std::string m_name, m_seen;
     std::vector<paint::Image> m_shots;
 
     void say(std::string const& t, NotificationIcon i = NotificationIcon::Info) { Notification::create(t, i, 2)->show(); }
+    std::string saved(char const* k) { return std::string(k) + "-" + std::string(m_lel->m_level->m_levelName); }
+    void remember() {
+        Mod::get()->setSavedValue<int64_t>(saved("puestos"), int64_t(m_placed));
+        Mod::get()->setSavedValue(saved("visto"), m_seen);
+    }
     void idle(float wait) { m_state = State::Wait; m_timer = wait; }
 
     // Primero los niveles que se hayan pedido por ID (uno por vuelta), luego lo nuevo que haya para probar
     void look() {
+        if (m_lel->m_playbackMode != PlaybackMode::Not) return idle(2);     // está probando el nivel: se espera
         m_state = State::Busy;
         link::pending([self = Ref(this)](std::vector<int> ids) {
             if (!self->getParent()) return;
@@ -116,24 +123,28 @@ class Runner : public CCNode {
             link::fetch(it.name, [self](Result<std::string> level) {
                 if (!self->getParent()) return;
                 if (level.isErr()) { self->say(level.unwrapErr(), NotificationIcon::Error); return self->idle(15); }
+                if (!self->m_play) return self->withSong(level.unwrap());
                 auto stem = self->m_name.substr(0, self->m_name.size() - 7);
                 link::fetch(stem + ".toques.json", [self, text = level.unwrap()](Result<std::string> taps) {
                     if (!self->getParent()) return;
                     if (taps.isErr() || !s_bot.load(taps.unwrap())) { self->say("Ese nivel no trae los toques para jugarlo solo", NotificationIcon::Error); return self->idle(15); }
-                    // Sin audio la prueba sirve igual
-                    link::song(self->m_lel->m_level, self->m_name, [self, text](Result<link::Song> r) {
-                        if (!self->getParent()) return;
-                        if (r.isErr()) self->say(r.unwrapErr(), NotificationIcon::Warning);
-                        self->put(text);
-                    });
+                    self->withSong(text);
                 });
             });
         });
     }
+    void withSong(std::string const& text) {
+        link::song(m_lel->m_level, m_name, [self = Ref(this), text](Result<link::Song> r) {
+            if (!self->getParent()) return;
+            if (r.isErr()) self->say(r.unwrapErr(), NotificationIcon::Warning);    // sin audio el nivel sirve igual
+            self->put(text);
+        });
+    }
     void put(std::string const& text) {
+        if (m_lel->m_playbackMode != PlaybackMode::Not) { m_seen.clear(); return idle(2); }
         // Si alguien cambió algo a mano, aquí se para: nunca se borra trabajo del usuario
-        if (m_lel->m_playbackMode != PlaybackMode::Not || m_lel->m_objects->count() != m_placed) {
-            say("Autoprueba parada: el nivel tiene cambios tuyos", NotificationIcon::Warning);
+        if (m_lel->m_objects->count() != m_placed || m_lel->m_undoObjects->count()) {
+            say("En vivo parado: el nivel tiene cambios tuyos", NotificationIcon::Warning);
             return autotest::stop(m_lel);
         }
         paint::AnimInfo a;
@@ -141,14 +152,16 @@ class Runner : public CCNode {
         if (m_placed) {
             m_lel->m_editorUI->deselectAll();
             m_lel->removeAllObjects();
-            m_lel->m_undoObjects->removeAllObjects();
-            m_lel->m_redoObjects->removeAllObjects();
         }
         auto r = level::placeAnim(m_lel, a);
         m_placed = m_lel->m_objects->count();
+        m_lel->m_undoObjects->removeAllObjects();       // desde aquí, algo que deshacer significa que alguien editó a mano
+        m_lel->m_redoObjects->removeAllObjects();
+        remember();
         if (r.isErr()) { say(r.unwrapErr(), NotificationIcon::Error); return idle(15); }
         link::follow(m_lel->m_level, m_name);
         m_length = a.seconds;
+        if (!m_play) { say("Nivel actualizado", NotificationIcon::Success); return idle(6); }
         m_state = State::Ready;
         m_timer = 2;
     }
@@ -181,6 +194,18 @@ class Runner : public CCNode {
         idle(10);
     }
 public:
+    // Vale un nivel vacío o uno que puso este modo y sigue con los mismos objetos
+    bool begin(bool play) {
+        size_t n = m_lel->m_objects->count();
+        if (n && !m_placed) {
+            if (int64_t(n) != Mod::get()->getSavedValue<int64_t>(saved("puestos"), 0) || m_lel->m_undoObjects->count()) return false;
+            m_placed = n;
+            if (!play) m_seen = Mod::get()->getSavedValue<std::string>(saved("visto"), "");
+        }
+        if (play && !m_play) m_seen.clear();            // para que juegue también lo que ya está puesto
+        m_play = play;
+        return true;
+    }
     ~Runner() override { s_bot.on = false; link::automatic(false); }
     void restore() {
         if (!s_bot.on) return;
@@ -226,9 +251,11 @@ Runner* find(LevelEditorLayer* lel) { return static_cast<Runner*>(lel->getChildB
 }
 
 bool active(LevelEditorLayer* lel) { return find(lel); }
-Result<> start(LevelEditorLayer* lel) {
-    if (lel->m_objects->count()) return Err("Usa un nivel vacio: la autoprueba reemplaza todo lo que hay");
-    if (!active(lel)) lel->addChild(Runner::create(lel));
+Result<> start(LevelEditorLayer* lel, bool play) {
+    auto old = find(lel);
+    Ref<Runner> r = old ? old : Runner::create(lel);
+    if (!r->begin(play)) return Err("Usa un nivel vacio: este modo reemplaza todo lo que hay");
+    if (!old) lel->addChild(r);
     return Ok();
 }
 void stop(LevelEditorLayer* lel) { if (auto r = find(lel)) r->quit(); }

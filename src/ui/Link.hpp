@@ -21,6 +21,9 @@ void share(GJGameLevel* level, std::string const& data, std::string kind, std::f
 void shareByID(int id, std::function<void(geode::Result<>)> done);
 // IDs pedidos en pedidos.txt del servidor que todavía no se han mandado; vacío si no hay
 void pending(std::function<void(std::vector<int>)> done);
+void say(GJGameLevel* level, std::string text, std::string id, cocos2d::CCPoint at, std::function<void(bool)> done);
+// Manda un archivo del teléfono en trozos (el servidor acepta 25 MB por archivo). done recibe el nombre y cuántos trozos
+void sendFile(std::string path, std::function<void(int)> progress, std::function<void(geode::Result<std::string>)> done);
 void note(GJGameLevel* level, std::string text, cocos2d::CCPoint at, std::function<void(bool)> done);
 // Autoprueba: los choques se apuntan sin terminar la prueba; skipFrame descuenta el tirón de una captura
 void automatic(bool on);

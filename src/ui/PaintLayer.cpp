@@ -1,5 +1,6 @@
 #include "PaintLayer.hpp"
 #include "Auto.hpp"
+#include "Chat.hpp"
 #include "LevelExport.hpp"
 #include "Link.hpp"
 #include "Popups.hpp"
@@ -561,8 +562,10 @@ void PaintLayer::openMenu() {
         {"Nuevo lienzo", icon("plus", 22), false, [this] { openNewCanvas(); }},
         {"Importar imagen", icon("photo", 22), false, [this] { importImage(); }},
         {"Importar animación", icon("filter", 22), false, [this] { importAnimation(); }},
+        {"Chat con Claude", icon("text", 22), false, [this] { link::ready() ? chat::open(m_lel) : openLink(); }},
+        {"Video o imagen a Claude", icon("photo", 22), false, [this] { link::ready() ? chat::attach(m_lel) : openLink(); }},
         {"Nivel de Claude", icon("place", 22), false, [this] { openLink(); }},
-        {"Autoprueba", icon("hand", 22), autotest::active(m_lel), [this] { toggleAuto(); }},
+        {"Nivel en vivo", icon("hand", 22), autotest::active(m_lel), [this] { toggleAuto(); }},
         {"Enviar a Claude", icon("up", 22), false, [this] { sendLevel(); }},
         {"Nota a Claude", icon("text", 22), false, [this] { sendNote(); }},
         {"Referencia por ID", icon("photo", 22), false, [this] { sendID(); }},
@@ -768,20 +771,21 @@ void PaintLayer::sendID() {
 bool PaintLayer::isOpen() { return s_open; }
 
 void PaintLayer::toggleAuto() {
-    if (autotest::active(m_lel)) {
-        autotest::stop(m_lel);
-        return notify("Autoprueba apagada", NotificationIcon::Info);
-    }
     if (!link::ready()) return openLink();
-    if (m_lel->m_objects->count()) return notify("Usa un nivel vacío: la autoprueba reemplaza todo", NotificationIcon::Warning);
-    createQuickPopup("Autoprueba",
-        "Este nivel traera el <cy>ultimo nivel del servidor</c>, lo jugara solo y enviara capturas y resultados.\nSeguira buscando niveles nuevos hasta que la apagues o salgas del nivel.\n<cr>Usa un nivel solo para esto.</c>",
-        "Cancelar", "Activar", [self = Ref(this)](auto, bool yes) {
-            if (!yes || !self->getParent()) return;
-            auto r = autotest::start(self->m_lel);
-            if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
-            self->closeEditor();
-        });
+    auto begin = [this](bool play) {
+        createQuickPopup(play ? "Autoprueba" : "En vivo",
+            std::string("Este nivel traera el <cy>ultimo nivel del servidor</c>") + (play ? ", lo jugara solo y enviara capturas y resultados." : " y se actualizara cuando Claude lo cambie.") +
+                "\nCada version <cr>reemplaza todo el nivel</c>. Si lo editas a mano, se detiene.",
+            "Cancelar", "Activar", [self = Ref(this), play](auto, bool yes) {
+                if (!yes || !self->getParent()) return;
+                auto r = autotest::start(self->m_lel, play);
+                if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
+                self->closeEditor();
+            });
+    };
+    std::vector<GridItem> v{{"En vivo: tú lo juegas", nullptr, false, [begin] { begin(false); }}, {"Autoprueba: juega solo", nullptr, false, [begin] { begin(true); }}};
+    if (autotest::active(m_lel)) v.push_back({"Apagar", nullptr, false, [this] { autotest::stop(m_lel); notify("Apagado", NotificationIcon::Info); }});
+    GridPopup::open("Nivel en vivo", std::move(v), 1, true);
 }
 
 void PaintLayer::openLink() {

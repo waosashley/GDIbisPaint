@@ -192,6 +192,50 @@ void pending(std::function<void(std::vector<int>)> done) {
         done(v);
     });
 }
+void say(GJGameLevel* l, std::string text, std::string id, CCPoint at, std::function<void(bool)> done) {
+    auto req = request();
+    req.header("Content-Type", "application/json");
+    req.bodyString(matjson::makeObject({{"chat", text}, {"id", id}, {"archivo", Mod::get()->getSavedValue<std::string>(key(l), "")},
+        {"x", r2(at.x)}, {"y", r2(at.y)}}).dump(matjson::NO_INDENTATION));
+    async::spawn(req.post(setting("servidor") + "/partidas"), [done](web::WebResponse res) { done(res.ok()); });
+}
+struct Sending {
+    FILE* f = nullptr;
+    long size = 0;
+    int part = 0, parts = 0;
+    std::string name;
+    std::function<void(int)> progress;
+    std::function<void(Result<std::string>)> done;
+    ~Sending() { if (f) fclose(f); }
+};
+constexpr long Part = 8 << 20, MaxFile = 200l << 20;
+void nextPart(std::shared_ptr<Sending> s) {
+    if (s->part == s->parts) return s->done(Ok(fmt::format("{} ({} partes)", s->name, s->parts)));
+    s->progress(int(100l * s->part / s->parts));
+    std::vector<uint8_t> v(size_t(std::min(Part, s->size - s->part * Part)));
+    if (fread(v.data(), 1, v.size(), s->f) != v.size()) return s->done(Err("No se pudo leer el archivo"));
+    upload(fmt::format("{}.parte{:02}", s->name, s->part), std::move(v), [s](bool ok) {
+        if (!ok) return s->done(Err("Se corto el envio: revisa tu internet"));
+        s->part++;
+        nextPart(s);
+    });
+}
+void sendFile(std::string path, std::function<void(int)> progress, std::function<void(Result<std::string>)> done) {
+    auto s = std::make_shared<Sending>();
+    std::string ext;
+    if (auto dot = path.rfind('.'); dot != std::string::npos) for (char c : path.substr(dot + 1)) ext += char(tolower(uint8_t(c)));
+    static char const* const Ok_[] = {"png", "jpg", "jpeg", "webp", "gif", "mp4", "mkv", "webm", "mov", "3gp", "mp3", "ogg", "wav", "m4a", "gmd", "gdlvl", "txt"};
+    if (std::ranges::none_of(Ok_, [&](char const* e) { return ext == e; })) return done(Err("Elige un video, imagen, audio o nivel"));
+    s->f = fopen(path.c_str(), "rb");
+    if (!s->f || fseek(s->f, 0, SEEK_END) || (s->size = ftell(s->f)) <= 0) return done(Err("No se pudo leer el archivo"));
+    if (s->size > MaxFile) return done(Err("Es muy grande: maximo 200 MB. Recortalo primero"));
+    rewind(s->f);
+    s->parts = int((s->size + Part - 1) / Part);
+    s->name = fmt::format("material-{}.{}", int64_t(time(nullptr)), ext);
+    s->progress = std::move(progress);
+    s->done = std::move(done);
+    nextPart(s);
+}
 void note(GJGameLevel* l, std::string text, CCPoint at, std::function<void(bool)> done) {
     auto req = request();
     req.header("Content-Type", "application/json");
