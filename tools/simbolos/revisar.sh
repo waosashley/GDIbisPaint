@@ -7,7 +7,14 @@ A=$1; T=$NDK/toolchains/llvm/prebuilt/linux-x86_64; NM=$T/bin/llvm-nm; W=$(mktem
 [ "$A" = 64 ] && TR=aarch64-linux-android || TR=arm-linux-androideabi
 S=$T/sysroot/usr/lib/$TR/23
 $NM -D --undefined-only "$2" | awk '{print $2}' | sed 's/@.*//' | sort -u > "$W/usa"
-$NM -D --defined-only "$GEODE_SDK"/bin/*/Geode.android$A.so "$GEODE_SDK"/loader/include/link/android$A/*.so "$S"/lib{c,m,dl,log,GLESv2}.so | awk 'NF>=3{print $3}' | sed 's/@.*//' | sort -u - "$(dirname "$0")/$A.txt" > "$W/hay"
+cp "$(dirname "$0")/$A.txt" "$W/todo"
+for L in "$GEODE_SDK"/bin/*/Geode.android$A.so "$GEODE_SDK"/loader/include/link/android$A/*.so "$S"/lib{c,m,dl,log,GLESv2}.so; do
+  # nm avisa de secciones raras en la libcocos2dcpp.so de 64 bits, pero la lee; si no leyera nada, se para
+  { $NM -D --defined-only "$L" 2>/dev/null || true; } | awk 'NF>=3{print $3}' | sed 's/@.*//' > "$W/lib"
+  [ -s "$W/lib" ] || { echo "no se pudo leer $L"; exit 1; }
+  cat "$W/lib" >> "$W/todo"
+done
+sort -u "$W/todo" > "$W/hay"
 [ -s "$W/usa" ] || { echo "no se pudo leer $2"; exit 1; }
 comm -23 "$W/usa" "$W/hay" | "$T/bin/llvm-cxxfilt" > "$W/faltan"
 echo "$A bits: $(wc -l < "$W/usa") símbolos usados, $(wc -l < "$W/faltan") nuevos sin comprobar"
