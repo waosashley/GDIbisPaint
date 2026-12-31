@@ -167,11 +167,8 @@ def cluster(frames, thr):
         else: sums[i] += f; n[i] += 1; seq.append(i)
     return seq, [s/k for s, k in zip(sums, n)]
 
-def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("video"); ap.add_argument("out")
-    ap.add_argument("--rows", type=int, default=128); ap.add_argument("--colors", type=int, default=20)
-    ap.add_argument("--thr", type=float, default=30); ap.add_argument("--cut", type=float, default=10); ap.add_argument("--fine", type=float, nargs="*", default=[], help="segundos de escenas quietas con letra pequeña: doble detalle"); ap.add_argument("--move", type=float, default=30)
-    a = ap.parse_args()
+def analyse(a, reuse=1e9):
+    """Escenas, zonas y poses del video. `reuse`: segundos máximos para volver a usar una escena anterior."""
     vw, vh, fps = probe(a.video); ss = 3
     R = a.rows; C = round(R*vw/vh); F = read(a.video, C*ss, R*ss); N = len(F)
     px = VIEW/R
@@ -186,9 +183,12 @@ def main():
     for s, e in segs:
         m = np.median(cs_all[s:e], 0)
         for sc in scenes:
-            if dist(sc[0], m) < a.cut*.6: sc[1] += range(s, e); break
+            if s - sc[1][-1] <= reuse*fps and dist(sc[0], m) < a.cut*.6: sc[1] += range(s, e); break
         else: scenes.append([m, list(range(s, e))])
     pal = kmeans(np.concatenate([np.median(F[sc[1]], 0).reshape(-1, 3)[::7 if len(sc[1]) >= 8 else 60] for sc in scenes]), a.colors)
+    if getattr(a, "extra", None):      # colores que no deben perderse (piel muy parecida al blanco, por ejemplo)
+        ex = np.array(a.extra, np.float32); far = ((pal[:, None] - ex[None])**2).sum(-1).min(1) > 14**2
+        pal = np.concatenate([pal[far], ex])
     line = int(pal.sum(1).argmin())
     print(f"{N} cuadros a {fps:g}/s, lienzo {C}x{R}, {len(segs)} tramos, {len(scenes)} escenas")
 
@@ -230,6 +230,15 @@ def main():
     parts = [([(x, y, w, h, v, z+z0) for x, y, w, h, v, z in r], iv, si) for r, (iv, si, z0) in zip(ms, meta)]
     for si in range(len(scenes)):
         q = [len(p[0]) for p in parts if p[2] == si]; print(f"  escena {si+1}: fondo {q[0]}, poses {sum(q[1:])} objetos")
+
+    return parts, pal, C, R, N, fps, [sc[1] for sc in scenes]
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("video"); ap.add_argument("out")
+    ap.add_argument("--rows", type=int, default=128); ap.add_argument("--colors", type=int, default=20)
+    ap.add_argument("--thr", type=float, default=30); ap.add_argument("--cut", type=float, default=10); ap.add_argument("--fine", type=float, nargs="*", default=[], help="segundos de escenas quietas con letra pequeña: doble detalle"); ap.add_argument("--move", type=float, default=30)
+    a = ap.parse_args()
+    parts, pal, C, R, N, fps, _ = analyse(a); px = VIEW/R
 
     # --- texto de objetos. @C = canal, @Gn@ = grupo n. El mod los cambia por números libres.
     out = []; CX, CY = 2400.0, 1200.0; f2x = lambda f: max(2.0, f/fps*SPEED)

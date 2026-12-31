@@ -46,3 +46,6 @@ python3 tools/preview_gdanim.py anim.gdanim vista.mp4 [audio.mp3]
 
 `--fine` da el doble de detalle a una escena quieta con letra pequeña. El archivo `.gdanim` se coloca desde el menú del
 mod con **Importar animación**, en un nivel vacío a velocidad normal. Necesita `ffmpeg` y `numpy`.
+
+`tools/nivel_wafers.py` es un ejemplo de nivel jugable con el video de fondo: comprueba con un simulador del cubo que
+todos los saltos se pueden pasar, y `tools/preview_nivel.py` crea un video de cómo se vería.
