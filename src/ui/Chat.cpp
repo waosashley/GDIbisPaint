@@ -167,10 +167,10 @@ class Watcher : public CCNode {
         // Claude ofrece poner el último nivel: solo pasa si se acepta aquí
         if (auto offer = j["poner"].asString().unwrapOr(""); !offer.empty() && offer != Mod::get()->getSavedValue<std::string>("oferta", "") && m_lel->m_playbackMode == PlaybackMode::Not) {
             Mod::get()->setSavedValue("oferta", offer);
-            createQuickPopup("Claude", "Quiero poner aqui el <cy>ultimo nivel</c> y mantenerlo al dia.\nTiene que ser un <cg>nivel vacio</c>, porque lo reemplaza todo.", "Ahora no", "Aceptar",
+            createQuickPopup("Claude", "Quiero poner aqui el <cy>ultimo nivel</c> y mantenerlo al dia.\nLo reemplaza todo; si hay algo tuyo, antes guarda <cg>una copia</c>.", "Ahora no", "Aceptar",
                 [lel = Ref(m_lel)](auto, bool yes) {
                     if (!yes || !lel->getParent()) return;
-                    if (auto r = autotest::start(lel, false); r.isErr()) return Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+                    autotest::start(lel, false);
                     if (ChatPopup::s_popup) ChatPopup::s_popup->close();
                     ui::PaintLayer::dismiss();
                 });

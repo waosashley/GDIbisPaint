@@ -56,7 +56,7 @@ En los ajustes del mod se ponen la dirección `https` y la clave de un servidor 
 `POST /partidas` (cabecera `Authorization: Bearer <clave>`). Sin ellas, el mod no se conecta a nada.
 
 - **Nivel de Claude**: descarga y coloca un `.gdanim`. Las pruebas de ese nivel se envían (recorrido, toques, muerte, tirones).
-- **Autoprueba** (en Nivel en vivo): en un nivel vacío del editor, trae el último nivel, lo juega con su `.toques.json` y envía capturas.
+- **Autoprueba** (en Nivel en vivo): en cualquier nivel del editor (si tiene algo tuyo, antes guarda una copia), trae el último nivel, lo juega con su `.toques.json` y envía capturas.
 - **Chat con Claude**: los mensajes van a `/partidas` y las respuestas se leen de `chat.json` (`tools/charla.py` es el otro lado).
 - **Video o imagen a Claude**: manda un archivo de hasta 200 MB en trozos; `charla.py bajar <nombre> <carpeta>` lo une.
 - **Nivel en vivo**: el nivel abierto se actualiza cuando hay una versión nueva; si se editó a mano, se detiene.

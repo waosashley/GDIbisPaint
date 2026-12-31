@@ -776,11 +776,10 @@ void PaintLayer::toggleAuto() {
     auto begin = [this](bool play) {
         createQuickPopup(play ? "Autoprueba" : "En vivo",
             std::string("Este nivel traera el <cy>ultimo nivel del servidor</c>") + (play ? ", lo jugara solo y enviara capturas y resultados." : " y se actualizara cuando Claude lo cambie.") +
-                "\nCada version <cr>reemplaza todo el nivel</c>. Si lo editas a mano, se detiene.",
+                "\nCada version <cr>reemplaza todo el nivel</c>. Si hay algo tuyo, antes guarda <cg>una copia</c> en tus niveles.",
             "Cancelar", "Activar", [self = Ref(this), play](auto, bool yes) {
                 if (!yes || !self->getParent()) return;
-                auto r = autotest::start(self->m_lel, play);
-                if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
+                autotest::start(self->m_lel, play);
                 self->closeEditor();
             });
     };

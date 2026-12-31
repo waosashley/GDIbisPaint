@@ -81,6 +81,7 @@ class Runner : public CCNode {
     State m_state = State::Wait;
     float m_busy = 0, m_timer = 0, m_shotAt = 0, m_length = 0;
     size_t m_placed = 0;
+    size_t m_safeCount = 0, m_safeUndo = 0;     // cómo estaba el nivel al copiarlo
     bool m_oldIgnore = false;
     bool m_play = true;
     std::string m_name, m_seen;
@@ -133,7 +134,39 @@ class Runner : public CCNode {
             });
         });
     }
+    // Lo que no puso este modo es trabajo del usuario: antes de reemplazarlo se guarda una copia en sus niveles
+    bool backup() {
+        std::string data = m_lel->getLevelString();
+        if (data.empty()) return false;
+        if (!data.starts_with("H4sI")) {        // sin comprimir: se comprime y se comprueba que vuelve igual
+            std::string packed = ZipUtils::compressString(data, false, 6, 0);
+            if (packed.empty() || std::string(ZipUtils::decompressString(packed, false, 0)) != data) return false;
+            data = packed;
+        }
+        auto from = m_lel->m_level;
+        auto copy = GameLevelManager::get()->createNewLevel();
+        if (!copy) return false;
+        copy->m_levelName = std::string(from->m_levelName).substr(0, 14) + " copia";
+        copy->m_levelDesc = from->m_levelDesc;
+        copy->m_levelString = data;
+        copy->m_audioTrack = from->m_audioTrack;
+        copy->m_songID = from->m_songID;
+        copy->m_songIDs = from->m_songIDs;
+        copy->m_sfxIDs = from->m_sfxIDs;
+        say("Copia guardada: " + std::string(copy->m_levelName), NotificationIcon::Success);
+        return true;
+    }
     void withSong(std::string const& text) {
+        if (m_lel->m_playbackMode != PlaybackMode::Not) { m_seen.clear(); return idle(2); }
+        size_t n = m_lel->m_objects->count(), undo = m_lel->m_undoObjects->count();
+        bool mine = n == m_placed && !undo;
+        if (n && !mine && !(n == m_safeCount && undo == m_safeUndo)) {
+            if (!backup()) {
+                say("No se pudo guardar la copia: no se toca el nivel", NotificationIcon::Error);
+                return autotest::stop(m_lel);
+            }
+        }
+        m_safeCount = n; m_safeUndo = undo;
         link::song(m_lel->m_level, m_name, [self = Ref(this), text](Result<link::Song> r) {
             if (!self->getParent()) return;
             if (r.isErr()) self->say(r.unwrapErr(), NotificationIcon::Warning);    // sin audio el nivel sirve igual
@@ -142,14 +175,11 @@ class Runner : public CCNode {
     }
     void put(std::string const& text) {
         if (m_lel->m_playbackMode != PlaybackMode::Not) { m_seen.clear(); return idle(2); }
-        // Si alguien cambió algo a mano, aquí se para: nunca se borra trabajo del usuario
-        if (m_lel->m_objects->count() != m_placed || m_lel->m_undoObjects->count()) {
-            say("En vivo parado: el nivel tiene cambios tuyos", NotificationIcon::Warning);
-            return autotest::stop(m_lel);
-        }
+        // Si se editó mientras bajaba el audio, se vuelve a empezar para copiar también eso
+        if (m_lel->m_objects->count() != m_safeCount || m_lel->m_undoObjects->count() != m_safeUndo) { m_seen.clear(); return idle(2); }
         paint::AnimInfo a;
         if (!paint::readAnim(text, a)) { say("El nivel descargado no es valido", NotificationIcon::Error); return idle(15); }
-        if (m_placed) {
+        if (m_lel->m_objects->count()) {
             m_lel->m_editorUI->deselectAll();
             m_lel->removeAllObjects();
         }
@@ -157,6 +187,7 @@ class Runner : public CCNode {
         m_placed = m_lel->m_objects->count();
         m_lel->m_undoObjects->removeAllObjects();       // desde aquí, algo que deshacer significa que alguien editó a mano
         m_lel->m_redoObjects->removeAllObjects();
+        m_safeCount = m_placed; m_safeUndo = 0;
         remember();
         if (r.isErr()) { say(r.unwrapErr(), NotificationIcon::Error); return idle(15); }
         link::follow(m_lel->m_level, m_name);
@@ -205,17 +236,15 @@ class Runner : public CCNode {
         sendShots(0, 1, false);
     }
 public:
-    // Vale un nivel vacío o uno que puso este modo y sigue con los mismos objetos
-    bool begin(bool play) {
+    // Vale cualquier nivel; si es uno que puso este modo y sigue igual, no hace falta copiarlo
+    void begin(bool play) {
         size_t n = m_lel->m_objects->count();
-        if (n && !m_placed) {
-            if (int64_t(n) != Mod::get()->getSavedValue<int64_t>(saved("puestos"), 0) || m_lel->m_undoObjects->count()) return false;
+        if (n && !m_placed && int64_t(n) == Mod::get()->getSavedValue<int64_t>(saved("puestos"), 0) && !m_lel->m_undoObjects->count()) {
             m_placed = n;
             if (!play) m_seen = Mod::get()->getSavedValue<std::string>(saved("visto"), "");
         }
         if (play && !m_play) m_seen.clear();            // para que juegue también lo que ya está puesto
         m_play = play;
-        return true;
     }
     ~Runner() override { s_bot.on = false; link::automatic(false); }
     void restore() {
@@ -262,12 +291,11 @@ Runner* find(LevelEditorLayer* lel) { return static_cast<Runner*>(lel->getChildB
 }
 
 bool active(LevelEditorLayer* lel) { return find(lel); }
-Result<> start(LevelEditorLayer* lel, bool play) {
+void start(LevelEditorLayer* lel, bool play) {
     auto old = find(lel);
     Ref<Runner> r = old ? old : Runner::create(lel);
-    if (!r->begin(play)) return Err("Usa un nivel vacio: este modo reemplaza todo lo que hay");
+    r->begin(play);
     if (!old) lel->addChild(r);
-    return Ok();
 }
 void stop(LevelEditorLayer* lel) { if (auto r = find(lel)) r->quit(); }
 }

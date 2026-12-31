@@ -1,9 +1,10 @@
 #pragma once
 #include <Geode/Geode.hpp>
 
-// Autoprueba: en un nivel vacío del editor, trae el último nivel del servidor, lo juega solo y envía cómo salió.
+// Autoprueba: trae al editor el último nivel del servidor, lo juega solo y envía cómo salió.
+// Si el nivel abierto tenía algo del usuario, antes guarda una copia en sus niveles.
 namespace autotest {
 bool active(LevelEditorLayer* lel);
-geode::Result<> start(LevelEditorLayer* lel, bool play);     // play: jugarlo solo; si no, solo tenerlo al día
+void start(LevelEditorLayer* lel, bool play);     // play: jugarlo solo; si no, solo tenerlo al día
 void stop(LevelEditorLayer* lel);
 }
