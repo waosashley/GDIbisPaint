@@ -14,7 +14,7 @@ for i, o in enumerate(body.strip(";").split(";")):
     if k in ("1049", "901", "1006"): ev.append((x, i, k, int(d["51"].strip("@G")), d))
     elif k == "211":
         h, s, l = [float(q) for q in d["43"].split("a")[:3]]; c = tuple(round(255*q) for q in colorsys.hsv_to_rgb(h % 360/360, s, l))
-        objs.append((int(d["24"]), int(d["25"]), i, x, y, float(d["128"])*30, float(d["129"])*30, c, g, 0))
+        objs.append((int(d["24"]), int(d["25"]), i, x, y, float(d["128"])*30, float(d["129"])*30, c, g, float(d.get("6", 0))*1000 if d.get("6") else 0))
     elif k in ("8", "36", "141", "1022", "1333", "1704", "200", "201", "203", "1331", "35", "12", "13", "660", "202"): objs.append((5, 3, i, x, y, 30, 30, (255, 255, 255), g, -8 if k == "8" and d.get("6") == "180" else int(k)))
     if k == "899" and d["23"] == "1000": bg = tuple(int(d[q]) for q in "789")
 tt = [q[0] for q in path]; objs.sort(); ev.sort(key=lambda e: e[:2]); print("objetos por tipo:", seen)
@@ -46,7 +46,10 @@ for f in range(round(dur*FPS)):
         a, b = round((x-w/2-cx)*K+W/2), round((x+w/2-cx)*K+W/2); e, j = round((CY-y-h/2)*K+H/2), round((CY-y+h/2)*K+H/2)
         if b <= 0 or a >= W or j <= 0 or e >= H: continue
         n += 1
-        if kind in (8, -8):
+        if abs(kind) >= 3000:                    # rectángulo girado
+            r = np.radians(kind/1000); u, q0 = (x-cx)*K+W/2, (CY-y)*K+H/2; R = int((w+h)*K/2+3); ya, xa = max(0, int(q0)-R), max(0, int(u)-R); Y, Xx = np.mgrid[ya:min(H, int(q0)+R), xa:min(W, int(u)+R)]
+            m = (abs((Xx+.5-u)*np.cos(r)+(Y+.5-q0)*np.sin(r)) <= w*K/2) & (abs(-(Xx+.5-u)*np.sin(r)+(Y+.5-q0)*np.cos(r)) <= h*K/2); im[Y[m], Xx[m]] = c
+        elif kind in (8, -8):
             for r in range(60):
                 m = r/2; yy = e+r if kind == 8 else j-1-r
                 if 0 <= yy < H: im[yy, max(0, int(a+30-m)):max(0, int(a+30+m))] = (255, 255, 255) if r > 56 or m < 3 else (0, 0, 0); im[yy, max(0, int(a+30-m)):max(0, int(a+33-m))] = 255; im[yy, max(0, int(a+27+m)):max(0, int(a+30+m))] = 255

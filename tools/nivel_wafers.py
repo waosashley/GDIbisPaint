@@ -113,7 +113,7 @@ def main():
     out, ev = [], {}; ng = 0; NT = "64,1,67,1,96,1,121,1"
     def group(): nonlocal ng; ng += 1; return ng
     def dim(h): q = h.split("a"); q[2] = f"{float(q[2])*DIM:.2f}"; return "a".join(q)
-    def box(x, y, w, h, col, z, order, groups, layer): out.append(f"1,211,2,{x:.3f},3,{y:.3f},128,{w/30:.5g},129,{h/30:.5g},21,@C,41,1,43,{col},24,{z},25,{order},20,{layer}," + (f"57,{'.'.join(f'@G{g}@' for g in groups)}," if groups else "") + NT + ";")
+    def box(x, y, w, h, col, z, order, groups, layer, rot=0): out.append(f"1,211,2,{x:.3f},3,{y:.3f},128,{w/30:.5g},129,{h/30:.5g},"+(f"6,{rot}," if rot else "")+f"21,@C,41,1,43,{col},24,{z},25,{order},20,{layer}," + (f"57,{'.'.join(f'@G{g}@' for g in groups)}," if groups else "") + NT + ";")
     def trig(x, oid, body):
         x = max(1, x); r = ev[round(x, 1)] = ev.get(round(x, 1), 0)+1
         out.append(f"1,{oid},2,{x:.3f},3,{345+30*r},36,1,20,0,{body};")
@@ -158,7 +158,7 @@ def main():
         g = group(); flash(t, g, cols[ng % 3], .12, .4); return g
     for x0, x1, y0, y1, t in solids: solid(x0, x1, y0, y1, y1-2 if y0 == 0 else y0+2, lit(t) if t else neon)
     def draw(rs, x, y, z, groups, order=0):
-        for dx, dy, w, h, c, q in rs: box(x+dx, y+dy, w, h, V.hsv(c), z, order+q, groups, 1)
+        for dx, dy, w, h, c, q, *rot in rs: box(x+dx, y+dy, w, h, V.hsv(c), z, order+q, groups, 1, *rot)
     for i, (x, side) in enumerate(spikes):              # el pincho real va oculto; encima, un lápiz
         out.append(f"1,8,2,{x:.3f},3,{15 if side > 0 else P.C-15},6,{0 if side > 0 else 180},24,5,25,3,20,1,64,1,67,1,135,1;")
         r = A.pencil(i); draw(r if side > 0 else A.flip(r), x, 0 if side > 0 else P.C, 5, [], 10)
@@ -171,21 +171,46 @@ def main():
     # --- dokis: el jugador original se oculta y ellas lo siguen en X y en Y
     trig(1, 1612, "62,0"); pl = group(); trig(1, 901, f"51,@G{pl}@,58,1,59,1,10,{END+1:.2f},30,0,28,0,29,0")
     CAST = [(0, "monica"), (6.9, "yasuri"), (10.12, "natasha"), (13.15, "monica"), (16.95, "saori"), (20.5, "natasha"), (22.55, "yasuri"), (24.3, "monica")]
-    spans = {}; run = -1; before = None
-    for t, _, mode, g in path:
+    dash = [(t, r) for c in CUBE for t, r in c[2].items()]
+    spans = {}; run = -1; before = None; poses = []; phase = 0.0
+    for i, (t, y, mode, g) in enumerate(path):
         if mode != before: run += 1; before = mode          # cada cambio de modo trae a la siguiente doki
-        key = (CAST[run][1], mode, g)
-        q = spans.setdefault(key, [])
-        if q and t-q[-1][1] < .01: q[-1][1] = t
-        else: q.append([t, t])
+        name = CAST[run][1]; nx = path[min(i+1, len(path)-1)]; dy = (nx[1]-y)*g if nx[2:] == (mode, g) else 0.0; phase += speed(t)/240
+        if mode == "cubo":
+            pose = "dash" if any(a <= t < b for a, b in dash) else "salta" if dy > .05 else "cae" if dy < -.05 else A.WALK[int(phase//27) % 4]
+        elif mode == "arana": pose = int(phase//24) % 2
+        elif mode == "nave": pose = (int(t//.07) % 2, 12 if dy < -.35 else -12 if dy > .35 else 0)
+        else: pose = 32 if dy < 0 else -32 if dy > 0 else 0
+        poses.append((name, mode, g, pose))
+    for i in range(1, len(poses)-1):                        # nada de poses de un solo instante
+        if poses[i] != poses[i-1]:
+            j = i
+            while j < len(poses) and poses[j] == poses[i]: j += 1
+            if j-i < 6 and poses[i][:3] == poses[i-1][:3]:
+                for k in range(i, j): poses[k] = poses[i-1]
+    for (t, *_), (name, mode, g, pose) in zip(path, poses):
+        if mode == "nave": keys = [("casco", name, mode, g, pose[1]), ("fuego", name, mode, g, pose)]
+        elif mode == "wave": keys = [("todo", name, mode, g, pose)]
+        else: keys = [("cabeza", name, mode, g, 0), ("cuerpo", name, mode, g, pose)]
+        for key in keys:
+            q = spans.setdefault(key, [])
+            if q and t-q[-1][1] < .006: q[-1][1] = t
+            else: q.append([t, t])
     assert run+1 == len(CAST), "faltan o sobran dokis"
-    for (name, mode, g), iv in spans.items():
-        gr = group(); r = A.doki(name, mode); draw(r if g > 0 else A.flip(r), 1, 15, 5, [gr, pl], 50)
+    moving = -len(out)
+    for (what, name, mode, g, pose), iv in spans.items():
+        gr = group()
+        if what == "casco": r = A.tilt(A.head(name, mode)+A.ship(name), pose)
+        elif what == "fuego": r = A.tilt(A.body(name, mode, pose[0]), pose[1])
+        elif what == "todo": r = A.tilt(A.head(name, mode)+A.body(name, mode, pose), pose)
+        else: r = A.head(name, mode) if what == "cabeza" else A.body(name, mode, pose)
+        draw(r if g > 0 else A.flip(r), 1, 15, 5, [gr, pl], 50)
         if iv[0][0] > .02: trig(1, 1049, f"51,@G{gr}@,56,0")
         for t0, t1 in iv:
             if t0 > .02: trig(X(t0), 1049, f"51,@G{gr}@,56,1")
             if t1 < END-.02: trig(X(t1+1/240), 1049, f"51,@G{gr}@,56,0")
-    print("  dokis:", {" ".join(map(str, k)): len(v) for k, v in spans.items()})
+    print("  objetos y triggers de las dokis:", moving+len(out))
+    print("  poses:", len(spans), {" ".join(map(str, k)): len(v) for k, v in spans.items()})
     at = lambda t: next(q[1] for q in path if q[0] >= t)+15        # los portales van en la trayectoria, no en el suelo
     modes = [(SHIP[0], 13), (SHIP[1], 12), (WAVE[0][2], 12)]+[(w[0], 660) for w in WAVE]+[(w[0], 1331) for w in SPIDER]
     for t, i in modes+[(t, {.5: 200, 1: 201, 2: 202, 3: 203}[v]) for t, v in SPEEDS[1:]]:

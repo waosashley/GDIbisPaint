@@ -25,16 +25,41 @@ def halo(img, k, **kw):
     """Silueta blanca un poco más grande: separa a la doki del video."""
     return [(x, y, w+3.2, h+3.2, (255, 255, 255), -9) for x, y, w, h, _, _ in pixels(np.where(np.asarray(img) >= 0, 0, -1), [W], k, **kw)]
 def shape(rows): n = max(map(len, rows)); return [[-1 if c == "." else 0 for c in r.ljust(n, ".")] for r in rows]
-def doki(name, mode):
-    """Doki montada en la nave de su modo. El origen es el centro del jugador (sus pies están en -15)."""
-    d = DOKI[name]; h = tuple(d["pal"][3]); dark = tuple(int(v*.68) for v in h); pal = {"K": K, "P": h, "R": dark, "W": W}
+BODY = {   # K contorno, W blanco (mangas y medias), S piel, G gris (vestido y zapatos), B brazo con brazalete
+ "camina0": ["......KKKKKK......", "....KKGGGGGGKK....", "...KWKGGGGGGKBK...", "..KWWKGGGGGGKWWK..", "..KSK.KGGGGK.KSK..", "...K.KGGGGGGK.K...", "....KSSKKKKSSK....", "...KWWK....KWWK...", "..KWWK......KWWK..", ".KGGK........KGGK.", ".KKKK........KKKK."],
+ "camina1": ["......KKKKKK......", ".....KGGGGGGK.....", "....KWKGGGGKBK....", "....KWKGGGGKWK....", "....KSKGGGGKSK....", ".....KGGGGGGK.....", "......KSSSSK......", "......KWWKWWK.....", "......KWWKKWWK....", "......KGGGKGGK....", "......KKKKKKK....."],
+ "camina2": ["......KKKKKK......", "....KKGGGGGGKK....", "...KWKGGGGGGKBK...", "...KWWKGGGGKWWK...", "....KSKGGGGKSK....", ".....KGGGGGGK.....", ".....KSSKKSSK.....", "....KWWK.KWWK.....", "...KGWK...KWWK....", "...KGK....KGGGK...", "...KK.....KKKKK..."],
+ "salta":   ["KSK...KKKKKK...KSK", "KWWK.KGGGGGGK.KWWK", ".KWWKKGGGGGGKKBWK.", "..KKKKGGGGGGKKKK..", ".....KGGGGGGK.....", "....KGGGGGGGGK....", "....KSSKKKKSSK....", "....KWWK.KWWWK....", "....KWWK.KGGK.....", "....KGGK..KK......", "....KKKK.........."],
+ "cae":     ["KSK.....KKKKKK.....KSK", "KWWKK..KGGGGGGK..KKWWK", ".KWWWKKKGGGGGGKKKWWBK.", "..KKKKKKGGGGGGKKKKKK..", "......KGGGGGGGGK......", ".....KGGGGGGGGGGK.....", ".....KKSSKKKKSSKK.....", ".....KWWK....KWWK.....", "....KWWK......KWWK....", "....KGGK......KGGK....", "....KKKK......KKKK...."],
+ "dash":    ["......KKKKKK......", ".....KGGGGGGKKKKK.", "..KKKGGGGGGGKBWWSK", ".KGGGGGGGGGGKKKKK.", "KKSSKGGGGGGK......", "KWWSSKKKKKK.......", "KGWWKSSK..........", "KGGKWWWK..........", ".KKKGGK...........", "...KKK............", ".................."]}
+WALK = ["camina0", "camina1", "camina2", "camina1"]
+LEGS = [["KPK..KPK........KPK..KPK", "KPK..KKK........KPK..KKK", "KKK.............KKK....."], ["KPK..KPK........KPK..KPK", "KKK..KPK........KKK..KPK", ".....KKK.............KKK"]]
+FIRE = [["....KKK", ".KKYYOK", "KYYYOOK", ".KKYYOK", "....KKK"], ["..KKKKK", "KKYYYOK", "KYYOOOK", "KKYYYOK", "..KKKKK"]]
+def tilt(rs, deg):
+    """Gira la pieza alrededor del jugador; los rectángulos llevan su ángulo como séptimo dato (sentido horario)."""
+    q = np.radians(-deg); c, s = np.cos(q), np.sin(q); return [(x*c-y*s, x*s+y*c, w, h, col, z, deg) for x, y, w, h, col, z in rs]
+def colors(name):
+    h = tuple(DOKI[name]["pal"][3]); pal = {"K": K, "P": h, "R": tuple(int(v*.68) for v in h), "W": W}
     if name == "natasha": pal["P"], pal["R"] = (238, 92, 130), (170, 50, 90)
-    img = np.asarray(d["img"])
-    if mode == "cubo": return halo(img, 1.08, base=-15)+pixels(img, d["pal"], 1.08, base=-15)
-    top = img[:-3]                       # sentada: sin pies
-    if mode == "nave": return halo(top, 1.05, base=-7)+halo(shape(SHIP), 1.55, base=-15)+pixels(top, d["pal"], 1.05, base=-7, z=0)+ascii_art(SHIP, pal, 1.55, base=-15, z=20)
-    if mode == "arana": return halo(top, 1.05, base=-6)+halo(shape(SPIDER), 1.6, base=-15)+pixels(top, d["pal"], 1.05, base=-6, z=0)+ascii_art(SPIDER, pal, 1.6, base=-15, z=20)
-    return halo(top, .85, base=-3)+halo(shape(WAVE), 1.35, base=-8)+pixels(top, d["pal"], .85, base=-3, z=0)+ascii_art(WAVE, pal, 1.35, base=-8, z=20)
+    return pal
+def dress(name): return {"K": K, "W": (252, 252, 252), "S": (252, 244, 214), "G": (104, 104, 104), "B": (206, 44, 44) if name == "monica" else (252, 252, 252)}
+def part(img, pal, k, base, z): return halo(img, k, base=base)+pixels(img, pal, k, base=base, z=z)
+def head(name, mode):
+    """Cabeza (y torso sentado si va en una nave). El origen es el centro del jugador; sus pies están en -15."""
+    d = DOKI[name]
+    if mode == "cubo": return part(d["img"], d["pal"], 1.05, -15+10*1.05, 20)
+    k, base = {"nave": (1.05, -3.5), "arana": (1.05, -2.5), "wave": (.85, -.5)}[mode]
+    torso = [r for r in BODY["camina1"][:5]]
+    return part(d["img"], d["pal"], k, base, 20)+halo(shape(torso), k, base=base-4*k)+ascii_art(torso, dress(name), k, base=base-4*k, z=0)
+def body(name, mode, pose):
+    pal = colors(name)
+    if mode == "cubo": return halo(shape(BODY[pose]), 1.05, base=-15)+ascii_art(BODY[pose], dress(name), 1.05, base=-15, z=0)
+    if mode == "arana": r = SPIDER[:5]+LEGS[pose]; return halo(shape(r), 1.6, base=-15)+ascii_art(r, pal, 1.6, base=-15, z=45)
+    if mode == "nave":
+        f = [(x-28, y, w, h, c, z) for x, y, w, h, c, z in ascii_art(FIRE[pose], {"K": K, "Y": (255, 236, 90), "O": (255, 140, 40)}, 1.5, base=-12.5, z=40)]
+        return f
+    return halo(shape(WAVE), 1.35, base=-8)+ascii_art(WAVE, pal, 1.35, base=-8, z=45)
+def ship(name): return halo(shape(SHIP), 1.55, base=-15)+ascii_art(SHIP, colors(name), 1.55, base=-15, z=45)
 
 MANGO = ["........KKK.KK..", ".......KVVVKTK..", "......KVVVVKTK..", ".....KKKKKKKKKK.", "...KKMMMMMMMMMK.", "..KMMLLMMMMMMMMK", ".KMMLLMMMMMMMMMK", ".KMLLMMMMMMMMMDK", "KMMLMMMMMMMMMMDK", "KMMMMMMMMMMMMDDK", "KMMMMMMMMMMMDDK.", "KBMMMMMMMMMDDK..", "KBBMMMMMMDDDK...", ".KBBBMMDDDKK....", "..KKBBDDKK......", "....KKKK........"]
 FRUIT = {"amarillo": (255, 206, 40), "rosa": (255, 118, 196), "rojo": (240, 62, 50), "verde": (96, 220, 74), "dash": (40, 226, 168)}
