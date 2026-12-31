@@ -86,25 +86,24 @@ def pencil(i):
             if j < 3: rs.append((w*.27, y, w*.3, 3.1, d, 2))
     return rs+[(0, .7, 30, 1.6, K, 3)]
 
+LINE, SHADE = (112, 112, 110), (222, 222, 218)
 def block(x0, x1, y0, y1, hanging, seed):
-    """Edificio de la escuela: paredes claras, ventanales, cornisa y contorno grueso. Coordenadas del nivel."""
-    if x1-x0 > 260 and y0 >= 200:         # techo largo de un pasillo: losa con lámparas
-        w = x1-x0; r = [((x0+x1)/2, (y0+y1)/2, w, y1-y0, K, 2), ((x0+x1)/2, (y0+y1)/2+1, w-4, y1-y0-6, W, 3), ((x0+x1)/2, y0+4.5, w-4, 4, (92, 110, 160), 5)]
-        return r+[(x0+60+120*i, y0+13, 44, 6, c, q) for i in range(int(w//120)) for c, q in ((K, 5),)]+[(x0+60+120*i, y0+13, 41, 3.4, (255, 240, 150), 6) for i in range(int(w//120))]
-    w, h = x1-x0, y1-y0; cx, cy = (x0+x1)/2, (y0+y1)/2; r = [(cx, cy, w, h, K, 2), (cx, cy, w-4, h-4, W, 3)]
-    edge = y0+4.5 if hanging else y1-4.5; roof = [(150, 74, 84), (92, 110, 160), (110, 90, 130), (176, 110, 70)][seed % 4]
-    if h > 12: r += [(cx, edge, w-4, 5, roof, 5), (cx, edge+(3.2 if hanging else -3.2), w-4, 1.6, K, 5)]
-    a, b = (y0+9, y1-3) if hanging else (y0+3, y1-9); n = max(1, round((w-6)/22)); m = int((b-a)//21); step = (w-6)/n
-    if m == 0 and b-a > 9: m = 1
+    """Edificio como los de la serie: pared blanca lisa, contorno negro y ventanas alargadas y hundidas, a línea gris. Coordenadas del nivel."""
+    w, h = x1-x0, y1-y0; cx, cy = (x0+x1)/2, (y0+y1)/2; r = [(cx, cy, w, h, K, 2), (cx, cy, w-3.6, h-3.6, W, 3)]
+    if h > 12: e = y0+3.8 if hanging else y1-3.8; r += [(cx, e, w-3.6, 4, SHADE, 5), (cx, e+(2.6 if hanging else -2.6), w-3.6, 1.2, LINE, 5)]     # cornisa: se enciende con la música
+    if w > 260 and y0 >= 200: return r+[(x0+w/n*(i+.5), y0+14, 1.2, 14, LINE, 5) for n in [int(w//150)] for i in range(n)]      # techo largo: solo juntas
+    a, b = (y0+8, y1-3) if hanging else (y0+3, y1-8)
+    if b-a < 8 or w < 16: return r
+    m = max(1, round((b-a)/34)); n = max(1, round(w/75)); ph, pw = (b-a)/m, (w-6)/n
     for j in range(m):
-        ph = (b-a)/m; y = a+ph*(j+.5); H = min(ph-5, 16)
+        y = a+ph*(j+.5); H = min(11, ph-6)
+        if H < 4: continue
         for i in range(n):
-            x = x0+3+step*(i+.5); ww = min(step-5, 16)
-            if ww < 4 or H < 4: continue
-            door = j == 0 and not hanging and h > 45 and i == n//2 and n > 1
-            r += [(x, y, ww+2.4, H+2.4, K, 6), (x, y, ww, H, (150, 104, 70) if door else SKY, 7)]
-            if door: r.append((x+ww*.28, y, 1.8, 1.8, (250, 210, 70), 8))
-            else: r += [(x, y, 1.3, H, K, 8), (x-ww*.25, y+H*.22, ww*.28, H*.3, (206, 236, 250), 8)]
+            x = x0+3+pw*(i+.5); ww = pw-(10 if w >= 45 else 6)
+            if j == 0 and not hanging and h > 85 and i == seed % n and pw > 26:       # entrada
+                d = min(30, b-a-4); r += [(x, y0+1.8+d/2, 22, d, LINE, 6), (x, y0+1.8+d/2-.6, 19.6, d-1.2, W, 7), (x, y0+1.8+d/2, 1.2, d, LINE, 8)]; continue
+            r += [(x, y, ww, H, LINE, 6), (x, y, ww-2.4, H-2.4, W, 7)]
+            if H > 7: r += [(x+1.6, y-H/2+2.6, ww-5.6, 2.6, SHADE, 8), (x+1.6, y-H/2+4.2, ww-5.6, 1, LINE, 8), (x-ww/2+3.4, y, 1, H-2.4, LINE, 8)]       # el hueco de la pared
     return r
 
 # --- objetos de la serie (tools/objetos.json: pasados a pixel art desde los capítulos; los demás, dibujados aquí)

@@ -19,8 +19,8 @@ P.set_speeds(SPEEDS); X, T, speed = P.X, P.T, P.speed
 CUBE = [(0.0, [.29, .62, 1.02, 1.22, 1.53, 1.96, 2.18, 2.50, 3.90, 4.16, 5.32, 5.53, 5.96, 6.24], {2.50: 3.02, 4.16: 5.15}, 6.90),
         (13.15, [13.74, 14.02, 14.20, 14.40, 14.65, 15.06, 15.26, 15.50, 15.68, 16.45], {15.68: 16.09}, 16.95),
         (20.50, [21.16, 21.42, 21.70, 21.87, 22.05], {}, 22.55)]
-SPIDER = [(6.90, [6.97, 7.12, 7.45, 7.60, 7.77, 8.05, 8.31, 8.58, 8.70, 9.07, 9.22, 9.66], 10.12),
-          (22.55, [22.69, 22.84, 23.13, 23.25, 23.51, 23.69, 23.81, 24.20], 24.30)]
+SPIDER = [(6.90, [6.97, 7.12, 7.45, 7.77, 8.05, 8.31, 8.58, 9.07, 9.22, 9.66], 10.12),
+          (22.55, [22.69, 22.84, 23.13, 23.51, 23.69, 23.97], 24.30)]
 WAVE = [(10.12, [10.26, 10.50, 11.03, 11.46, 11.68, 11.86, 12.17, 12.73], 13.15), (24.30, [24.41, 24.67, 25.01, 25.13, 25.40], END)]
 SHIP = (16.95, 20.50)
 GATES = [(17.40, 60), (17.70, 95), (17.85, 105), (18.05, 85), (18.32, 60), (18.72, 135), (19.07, 95), (19.36, 150), (19.80, 120), (20.05, 70), (20.28, 50)]   # t, centro del pasillo
@@ -74,12 +74,12 @@ def build():
         r = P.windows(sec, w, ev); print(f"  cubo {i+1}: orbes y pads {[o[2] for o in w[2]]}, {len(w[3])} sierras, {len(w[0])-n0[0]} bloques de pasillo, pinchos {n0[1]}->{len(w[1])}\n    ventanas (ms):", " ".join(f"-{a}/+{b}" for a, b in r), "| la más corta", min(a+b for a, b in r))
     def spider(i):
         s = SPIDER[i]; best = None
-        for seed in range(1500):
+        for seed in range(120):
             w, hits = P.spider_gen(s, random.Random(seed)); r = P.spider(s, w, s[1])
-            if r[0]: continue
+            if r[0] or P.spider_forced(s, w): continue
             q = P.spider_windows(s, w); m = min(min(a) for a in q); v = len({h[3]-h[2] for h in w[0]})
             if best is None or (min(m, 40), v) > best[0]: best = ((min(m, 40), v), w, hits, r, q)
-            if m >= 40 and v > 2: break
+            if m >= 20 and v > 2: break
         if not best or best[0][0] < 20: sys.exit(f"araña {i+1}: sin combinación válida ({r[0]})")
         _, w, hits, r, q = best
         add(r); clicks.extend(s[1]); taps.extend(e for t in s[1] for e in ((t, "c"), (t+.05, "r"))); world(w, hits); print(f"  araña {i+1}: ventanas (ms):", " ".join(f"-{a}/+{b}" for a, b in q))
@@ -109,11 +109,17 @@ def build():
         for (a, ya), (b, yb) in zip(pts, pts[1:]):
             if a <= t <= b: q = (t-a)/(b-a); p0.append((t, ya+(yb-ya)*q*q*(3-2*q), "nave", 1)); break
         t += 1/240
+    # la ruta es la que la nave vuela de verdad con el piloto del mod, y el pasillo se hace alrededor de ella
+    v = (path[-1][1]-path[-13][1])*20*.5; miss, aim, real = P.pilot([q[:2] for q in p0], y, v); AIM[:] = aim; p0 = [(t, h, "nave", 1) for t, h in real]
+    lim = GAP/2-15; off = max(abs(a[1]-b[1]) for dy in (-8, 0, 8) for dv in (-90, 0, 90) for a, b in zip(P.fly(aim, max(0, y+dy), v+dv)[72:], real[72:]))
+    print(f"  nave: se aparta {miss:.0f} de lo dibujado; entrando distinto cambia {off:.0f} (caben {lim:.0f})")
+    if off > lim-10: sys.exit("la nave no pasa con holgura")
     path.extend(p0); solids.extend(tunnel([(X(t), y+15) for t, y, *_ in p0], GAP/2, SHIP[0]+.3, SHIP[1]-.25, 45))
     cube(2); spider(1); wave(1)
     print("recorrido completo: se pasa.", sum(k == "c" for _, k in taps)+16, "toques,", len(orbs), "orbes y pads,", len(spikes), "pinchos,", len(saws), "sierras,", len(solids), "bloques")
     return path, clicks, solids, spikes, orbs, saws, taps
 
+AIM = []        # alturas que se le piden al piloto de la nave
 def touches(path, taps):
     """Toques para que el mod juegue el nivel solo: [x, 1 pulsar / 0 soltar], y la altura que debe seguir la nave (coordenadas del juego)."""
     dash = {t for c in CUBE for t in c[2]}; ev = [(t, int(k == "c")) for t, k in taps]+[(t+.05, 0) for t, k in taps if k == "c" and t not in dash and any(c[0] <= t < c[3] for c in CUBE)]
@@ -122,7 +128,7 @@ def touches(path, taps):
             d = int(z > y) if m == n else 0
             if d != (ev[-1][1] if ev and ev[-1][2:] else 0): ev.append((t, d, 1))
         elif m == "wave": ev.append((t, 0))
-    ev.append((path[-1][0], 0)); ev.sort(key=lambda e: e[0]); nave = [q for q in path if q[2] == "nave"]
+    ev.append((path[-1][0], 0)); ev.sort(key=lambda e: e[0]); nave = AIM
     return {"toques": [[round(X(e[0]), 2), e[1]] for e in ev], "nave": [[round(X(q[0]), 2), round(q[1]+105, 2)] for q in nave[::6]+nave[-1:]]}
 
 def main():
@@ -170,6 +176,8 @@ def main():
     trig(1, 901, f"51,@G{fr}@,58,1,10,{END+1:.2f},30,0,28,0,29,0")
     # --- jugabilidad
     low = {(round(x), b) for x, s, b in spikes if s > 0 and b > 0}; high = {(round(x), b) for x, s, b in spikes if s < 0 and b < P.C}|{(round(x), P.C) for x, s, b in spikes if s < 0 and any(q[2] == P.C and q[1]-q[0] == 30 and round((q[0]+q[1])/2) == round(x) for q in solids)}
+    column = lambda x, b: any(q[1]-q[0] == 30 and round((q[0]+q[1])/2) == x and b in q[2:4] for q in solids)
+    low = {q for q in low if column(*q)}; high = {q for q in high if q[1] == P.C or column(*q)}      # sin columna debajo no hay frasco ni cuchillo: lápiz
     def solid(x0, x1, y0, y1, edge, g):
         cells = lambda a, b: [a+15+30*i for i in range(int((b-a)//30))]+([b-15] if (b-a) % 30 > .5 else []) if b-a >= 30 else [(a+b)/2]
         k = min(1, (y1-y0)/30)

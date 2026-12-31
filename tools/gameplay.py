@@ -143,6 +143,27 @@ def cube_gen(sec, clicks, dashes, rng):
     pads = [min(clicks, key=lambda c: abs(c-b)) for b in pads]
     return (sorted(solids), sorted(spikes), orbs, []), hits, sum(q[6] == "verde" for q in seq if q[0] == "orbe"), [c for c in clicks if c not in pads]
 
+def fly(aim, y, v=0.0, look=14):
+    """Vuelo real de la nave con el piloto del mod (src/ui/Auto.cpp): aim = [(t, altura)] a 240 pasos/s. Medido con las autopruebas de v8 y v10 (±8)."""
+    F = phys(aim[0][0])[1]; last = y; out = []
+    for t, want in aim:
+        hold = y+(y-last)*look < want; last = y
+        a = F*(.5 if v <= 0 else .4) if hold else -F*(.48 if v > 0 else .32)
+        v = max(-345.6, min(432.0, v+a/240)); y += v/240
+        if y <= 0: y = 0.0; v = max(0.0, v)
+        out.append((t, y))
+    return out
+def pilot(want, y, v):
+    """Lo que hay que pedirle al piloto para que vuele cerca de want: se adelanta y corrige lo que se desvía."""
+    best = None; aim = [q[1] for q in want]; n = len(want)
+    for lead in (10, 18, 26, 34):
+        cur = aim[:]
+        for _ in range(60):
+            f = fly([(q[0], c) for q, c in zip(want, cur)], y, v); e = [a[1]-b[1] for a, b in zip(f, want)]; m = max(map(abs, e[60:]))
+            if best is None or m < best[0]: best = (m, [(q[0], c) for q, c in zip(want, cur)], f)
+            cur = [max(-20.0, min(240.0, c-.25*e[min(n-1, i+lead)])) for i, c in enumerate(cur)]
+    return best
+
 def events(clicks, dashes): return sorted([(t, "c") for t in clicks]+[(r, "r") for r in dashes.values()])
 def windows(sec, world, ev, lim=120, step=10):
     out = []
@@ -212,11 +233,14 @@ def cube_best(sec, segs, pool, n=2400):
 
 def spider_gen(sec, rng):
     """Cada toque cambia de superficie al instante. Donde el jugador no está, hay pinchos."""
-    t0, clicks, end = sec; ts = [t0]+clicks+[end]; sup = []; g = 1
+    t0, clicks, end = sec; ts = [t0]+clicks+[end]; sup = []; g = 1; inner = []
     for i, (a, b) in enumerate(zip(ts, ts[1:])):
         m = lambda t: .055*speed(t)+10; h = 0 if i in (0, len(ts)-2) else rng.choice([0, 30, 30, 60])
         x0 = X(a)-(m(a) if i else 60); x1 = X(b)+(m(b) if i < len(ts)-2 else 60); prev = next((s for s in reversed(sup) if s[3] == g), None)
-        if prev and x0 < prev[1]+20: h = prev[2]; sup[sup.index(prev)] = (prev[0], x1, h, g, prev[4])
+        if prev and x0 < prev[1]+20:            # vuelve al mismo soporte: pinchos encima, donde estaría quien no tocara
+            p, q = X(ts[i-1]), X(a); n = max(1, int((q-p-2*(20+.05*speed(a)))//30)+1); h = prev[2]
+            inner += [((p+q)/2+30*(j-(n-1)/2), g, h if g > 0 else C-h) for j in range(n)]
+            sup[sup.index(prev)] = (prev[0], x1, h, g, prev[4])
         else: sup.append((x0, x1, h, g, a if i else clicks[0]))
         g = -g
     solids = [(a, b, 0, h) if g > 0 else (a, b, C-h, C+60) for a, b, h, g, _ in sup if h]; solids.append((X(clicks[0])-60, X(end)+10, C, C+60)); spikes = []
@@ -225,8 +249,11 @@ def spider_gen(sec, rng):
         gaps = [(p[1], q[0]) for p, q in zip(s, s[1:])]
         if g < 0: gaps = [(X(clicks[0])-60, s[0][0])]+gaps+[(s[-1][1], X(end)-10)]
         for a, b in gaps:
-            n = max(1, round((b-a)/30)) if b-a > 22 else 0; spikes += [((a+b)/2+30*(i-(n-1)/2), g, 0 if g > 0 else C) for i in range(n)]
-    return (sorted(solids), sorted(spikes), [], []), {(a, b): t for a, b, h, g, t in sup}
+            n = max(1, round((b-a)/30)); spikes += [((a+b)/2+30*(i-(n-1)/2), g, 0 if g > 0 else C) for i in range(n)]
+    return (sorted(solids), sorted(spikes+inner), [], []), {(a, b): t for a, b, h, g, t in sup}
+def spider_forced(sec, world):
+    """Toques que sobran: los que, al saltárselos, dejan llegar vivo al siguiente."""
+    c = sec[1]; return [t for i, t in enumerate(c) if not spider(sec, world, c[:i], c[i+1] if i+1 < len(c) else sec[2])[0]]
 def spider(sec, world, clicks, stop=None):
     solids, spikes, *_ = world; t0, _, end = sec; g = 1; k = 0; t = t0; path = []; y = 0.0
     def sup(x, g): return max([0.0]+[(s[3] if g > 0 else C-s[2]) for s in solids if x+13 > s[0] and x-13 < s[1] and (s[2] == 0) == (g > 0)])
@@ -236,8 +263,9 @@ def spider(sec, world, clicks, stop=None):
         if n > h+10: return f"choca en {t:.2f}", path
         h = max(n, h-900/240)                 # cae al bajar de un bloque
         if k < len(clicks) and t >= clicks[k]: k += 1; g = -g; h = sup(x, g)
-        for sx, side, _ in spikes:
-            if side == g and abs(sx-x) < 20 and h < 21: return f"pincho en {t:.2f}", path
+        for sx, side, b in spikes:
+            b = b if side > 0 else C-b
+            if side == g and abs(sx-x) < 20 and b-28 < h < b+21: return f"pincho en {t:.2f}", path
         path.append((t, h if g > 0 else C-30-h, "arana", g))
     return None, path
 def spider_windows(sec, world):
