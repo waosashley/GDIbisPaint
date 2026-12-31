@@ -11,6 +11,7 @@ for i, o in enumerate(body.strip(";").split(";")):
     v = o.split(","); d = dict(zip(v[::2], v[1::2])); k = d["1"]; seen[k] = seen.get(k, 0)+1
     g = [int(q) for q in re.findall(r"\d+", d.get("57", ""))]; x, y = float(d["2"]), float(d["3"])
     if d.get("135") == "1": continue
+    if k == "901" and d.get("100") == "1": continue      # corrección de posición: aquí ya se dibuja en su sitio
     if k in ("1049", "901", "1006"): ev.append((x, i, k, int(d["51"].strip("@G")), d))
     elif k == "211":
         h, s, l = [float(q) for q in d["43"].split("a")[:3]]; c = tuple(round(255*q) for q in colorsys.hsv_to_rgb(h % 360/360, s, l))

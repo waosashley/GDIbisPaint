@@ -99,6 +99,8 @@ def build():
         if lo: solids.append((X(t)-22, X(t)+22, 0, lo, t))
         solids.append((X(t)-22, X(t)+22, lo+GAP, 300, t))
     cube(2); spider(1); wave(1)
+    # Soltar el dash antes de tiempo no debe matar: se quitan los últimos pinchos de debajo
+    late = [(r-.13, r+.3) for c in CUBE for r in c[2].values()]; spikes[:] = [q for q in spikes if not any(a < T(q[0]) < b for a, b in late)]
     print("recorrido completo: se pasa.", len(clicks), "toques,", len(orbs), "orbes,", len(spikes), "pinchos,", len(solids), "bloques")
     return path, clicks, solids, spikes, orbs
 
@@ -165,11 +167,22 @@ def main():
     ORB = {"amarillo": 36, "rosa": 141, "rojo": 1333, "verde": 1022, "dash": 1704}
     for x, y, k in orbs:                                # el orbe real va oculto; encima, un mango de su color
         out.append(f"1,{ORB[k]},2,{x:.3f},3,{y:.2f},20,1,64,1,67,1,36,1,135,1;"); g = group(); flash(T(x), g, (255, 255, 255), .03, .25); draw(A.mango(k), x, y, 5, [g], 20)
+    for t0, t1 in [d for c in CUBE for d in c[2].items()]:      # línea del dash: mantener pulsado hasta el final
+        y = next(q[1] for q in path if q[0] >= (t0+t1)/2)+15; x = X(t0)+34; e = X(t1)
+        while x < e-8: box(x, y, 14, 4, V.hsv((60, 240, 180)), 5, 2, [], 1); x += 24
+        box(e, y, 6, 26, V.hsv((60, 240, 180)), 5, 2, [], 1)
     x = 0
     while x < X(END)+500:                               # piso de baldosas
         box(x+30, -24, 57, 34, V.hsv((214, 204, 190) if x//60 % 2 else (188, 176, 164)), -1, 3, [], 1); box(x+30, -4.5, 60, 5, V.hsv((120, 84, 70)), -1, 4, [], 1); x += 60
     # --- dokis: el jugador original se oculta y ellas lo siguen en X y en Y
     trig(1, 1612, "62,0"); pl = group(); trig(1, 901, f"51,@G{pl}@,58,1,59,1,10,{END+1:.2f},30,0,28,0,29,0")
+    # Seguir la Y solo suma la velocidad: no ve los teletransportes de la araña ni el ajuste al aterrizar.
+    # Por eso se lleva a las dokis, cada poco, a la posición real del jugador (Move con destino P1; "mark" es su centro).
+    mark = group(); box(1, 15, .3, .3, BLACK, -5, -10, [pl, mark], 1); t = .1; k = 0
+    while t < END:
+        out.append(f"1,901,2,{X(t):.3f},3,{315-(k%8)*3},36,1,20,0,51,@G{pl}@,100,1,101,2,138,1,395,@G{mark}@,10,0,30,0,28,0,29,0;"); k += 1
+        t += 1/60 if any(a-.05 <= t <= c+.1 for a, _, c in SPIDER) else .08
+    print("  correcciones de posición:", k)
     CAST = [(0, "monica"), (6.9, "yasuri"), (10.12, "natasha"), (13.15, "monica"), (16.95, "saori"), (20.5, "natasha"), (22.55, "yasuri"), (24.3, "monica")]
     dash = [(t, r) for c in CUBE for t, r in c[2].items()]
     spans = {}; run = -1; before = None; poses = []; phase = 0.0
