@@ -1,6 +1,7 @@
 #include "Chat.hpp"
 #include "Auto.hpp"
 #include "Link.hpp"
+#include "PaintLayer.hpp"
 #include "Widgets.hpp"
 #include <Geode/ui/Popup.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
@@ -73,6 +74,7 @@ public:
         refresh();
         return true;
     }
+    void close() { onClose(nullptr); }
     void refresh() {
         if (m_status) m_status->removeFromParent();
         m_status = ui::text(s_state, 9, m_size.width - 40, ui::Dim);
@@ -160,6 +162,17 @@ class Watcher : public CCNode {
                 Notification::create(r.isOk() ? fmt::format("Nivel {} enviado a Claude", id) : r.unwrapErr(), r.isOk() ? NotificationIcon::Success : NotificationIcon::Error)->show();
             });
             break;
+        }
+        // Claude ofrece poner el último nivel: solo pasa si se acepta aquí
+        if (auto offer = j["poner"].asString().unwrapOr(""); !offer.empty() && offer != Mod::get()->getSavedValue<std::string>("oferta", "") && m_lel->m_playbackMode == PlaybackMode::Not) {
+            Mod::get()->setSavedValue("oferta", offer);
+            createQuickPopup("Claude", "Quiero poner aqui el <cy>ultimo nivel</c> y mantenerlo al dia.\nTiene que ser un <cg>nivel vacio</c>, porque lo reemplaza todo.", "Ahora no", "Aceptar",
+                [lel = Ref(m_lel)](auto, bool yes) {
+                    if (!yes || !lel->getParent()) return;
+                    if (auto r = autotest::start(lel, false); r.isErr()) return Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+                    if (ChatPopup::s_popup) ChatPopup::s_popup->close();
+                    ui::PaintLayer::dismiss();
+                });
         }
         bool alive = std::abs(double(time(nullptr)) - j["vivo"].asDouble().unwrapOr(0)) < 240;
         auto st = j["estado"].asString().unwrapOr("");

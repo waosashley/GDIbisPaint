@@ -768,6 +768,7 @@ void PaintLayer::sendID() {
     });
 }
 
+void PaintLayer::dismiss() { if (s_open) s_open->closeEditor(); }
 bool PaintLayer::isOpen() { return s_open; }
 
 void PaintLayer::toggleAuto() {

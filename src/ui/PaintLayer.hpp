@@ -13,6 +13,7 @@ class PaintLayer : public CCLayer {
 public:
     static void open(LevelEditorLayer* lel);
     static bool isOpen();
+    static void dismiss();      // cierra el pincel si está abierto (el dibujo sigue en memoria)
     ~PaintLayer() override;
 
     bool init(LevelEditorLayer* lel);

@@ -4,6 +4,7 @@
   charla.py responder "texto"     contesta en el juego
   charla.py pedir ID              pide al juego que descargue y mande ese nivel
   charla.py bajar NOMBRE CARPETA  une los trozos de un archivo mandado desde el juego y los borra del servidor
+  charla.py poner                 ofrece poner el último nivel en el editor abierto (hay que aceptarlo allá)
   charla.py fuera                 marca que ya no se escucha"""
 import json, os, sys, time, urllib.error, urllib.request
 URL = os.environ["GD_SERVIDOR"].rstrip("/"); ME = os.environ.get("GD_ESTADO", "charla.json")
@@ -19,7 +20,7 @@ def load():
 
 def save(s, state):
     s["estado"] = state; json.dump(s, open(ME, "w"), ensure_ascii=False)
-    call("/niveles/chat.json", json.dumps({"estado": state, "vivo": time.time(), "pedidos": s.get("pedidos", [])[-20:], "mensajes": s["mensajes"][-40:]}, ensure_ascii=False).encode(), "PUT")
+    call("/niveles/chat.json", json.dumps({"estado": state, "vivo": time.time(), "poner": s.get("poner", ""), "pedidos": s.get("pedidos", [])[-20:], "mensajes": s["mensajes"][-40:]}, ensure_ascii=False).encode(), "PUT")
 
 def news(s):
     out = []
@@ -54,10 +55,12 @@ def main():
             for p in parts: o.write(call("/niveles/"+p))
         for p in parts: call("/niveles/"+p, method="DELETE")
         return print(dst, os.path.getsize(dst), "bytes,", len(parts), "partes")
+    if cmd == "poner": s["poner"] = str(time.time_ns()); return save(s, "escuchando")
     if cmd == "fuera": return save(s, "fuera")
     end = time.time()+float(sys.argv[2] if len(sys.argv) > 2 else 6600); beat = 0
     while time.time() < end:
         try:
+            s = load()              # otra orden pudo cambiarlo mientras tanto
             if time.time()-beat > 60: save(s, "escuchando"); beat = time.time()
             if new := news(s):
                 for k, d in new: print(k, json.dumps(d, ensure_ascii=False))
