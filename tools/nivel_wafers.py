@@ -2,7 +2,7 @@
 """Nivel jugable con el video de fondo: los saltos caen en golpes del audio.
   python3 tools/nivel_wafers.py video_12fps.mp4 nivel.gdanim [recorrido.json]
 El video va por escenas: cada una espera en el punto del nivel donde le toca y avanza pegada al jugador."""
-import argparse, json, multiprocessing, random, sys
+import argparse, json, multiprocessing, os, random, sys
 import arte as A
 import gameplay as P
 import video2gd as V
@@ -104,11 +104,25 @@ def build():
     print("recorrido completo: se pasa.", len(clicks), "toques,", len(orbs), "orbes,", len(spikes), "pinchos,", len(solids), "bloques")
     return path, clicks, solids, spikes, orbs
 
+def touches(path):
+    """Toques para que el mod juegue el nivel solo: [x, 1 pulsar / 0 soltar], y la altura que debe seguir la nave (coordenadas del juego)."""
+    rel = {t: r for c in CUBE for t, r in c[2].items()}; ev = []
+    for sec in CUBE+SPIDER:
+        for t in sec[1]: ev += [(t, 1), (rel.get(t, t+.05), 0)]
+    for (t, y, m, _), (u, z, n, _) in zip(path, path[1:]):
+        if n == "wave":
+            d = int(z > y) if m == n else 0
+            if d != (ev[-1][1] if ev and ev[-1][2:] else 0): ev.append((t, d, 1))
+        elif m == "wave": ev.append((t, 0))
+    ev.sort(key=lambda e: e[0]); nave = [q for q in path if q[2] == "nave"]
+    return {"toques": [[round(X(e[0]), 2), e[1]] for e in ev], "nave": [[round(X(q[0]), 2), round(q[1]+105, 2)] for q in nave[::6]+nave[-1:]]}
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("video"); ap.add_argument("out"); ap.add_argument("path", nargs="?")
     ap.add_argument("--check", action="store_true"); ap.add_argument("--rows", type=int, default=112); ap.add_argument("--colors", type=int, default=26)
     a = ap.parse_args(); path, clicks, solids, spikes, orbs = build()
     if a.path: json.dump(path, open(a.path, "w"))
+    json.dump(touches(path), open(os.path.splitext(a.out)[0]+".toques.json", "w"))
     if a.check: return
     a.extra = [(253, 253, 253), (252, 244, 220), (255, 220, 60), (60, 200, 245), (150, 195, 250), (244, 184, 194), (233, 164, 143)]; a.thr, a.cut, a.move, a.fine = 30, 10, 30, []
     parts, pal, C, R, N, fps, scenes = V.analyse(a, reuse=1.0); px = WIDE/C

@@ -12,6 +12,7 @@ enum class Tool { Brush, Eraser, Smudge, Blur, Liquify, Fill, Picker, Lasso, Rec
 class PaintLayer : public CCLayer {
 public:
     static void open(LevelEditorLayer* lel);
+    static bool isOpen();
     ~PaintLayer() override;
 
     bool init(LevelEditorLayer* lel);
@@ -53,6 +54,9 @@ private:
     void openExport();
     void importImage();
     void importAnimation();
+    void placeText(std::string data, std::string source);
+    void openLink();
+    void toggleAuto();
     void importBytes(std::vector<uint8_t> data);
     void exportPNG();
     void doUndo();

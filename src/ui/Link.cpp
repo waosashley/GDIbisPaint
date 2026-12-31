@@ -1,0 +1,201 @@
+#include "Link.hpp"
+#include <Geode/modify/EditorUI.hpp>
+#include <Geode/modify/GJBaseGameLayer.hpp>
+#include <Geode/modify/LevelEditorLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
+#include <Geode/utils/async.hpp>
+#include <Geode/utils/web.hpp>
+#include <asp/time/Duration.hpp>
+
+using namespace geode::prelude;
+
+namespace link {
+namespace {
+std::string setting(char const* k) {
+    auto s = Mod::get()->getSettingValue<std::string>(k);
+    auto a = s.find_first_not_of(" \r\n\t"), b = s.find_last_not_of(" \r\n\t/");
+    return a == std::string::npos || b == std::string::npos || b < a ? "" : s.substr(a, b - a + 1);
+}
+web::WebRequest request() {
+    web::WebRequest r;
+    r.header("Authorization", "Bearer " + setting("clave"));
+    r.timeout(asp::Duration::fromSecs(90));
+    return r;
+}
+std::string problem(web::WebResponse const& r) {
+    if (r.code() == 401) return "El servidor no acepta la clave";
+    if (r.code() == 404) return "Ese nivel ya no esta en el servidor";
+    return r.code() > 0 ? fmt::format("El servidor respondio {}", r.code()) : "No se pudo conectar con el servidor";
+}
+
+// Una prueba del nivel: por dónde pasó el jugador, cuándo tocó y si hubo tirones
+struct Run {
+    std::string file;
+    bool on = false, editor = false, dead = false;
+    double t = 0, next = 0, worst = 0;
+    int frames = 0, slow = 0;
+    Ref<GameObject> mark;         // centro de la doki, para saber si sigue al jugador
+    matjson::Value path = matjson::Value::array(), taps = matjson::Value::array(), hits = matjson::Value::array();
+} s_run;
+bool s_auto = false, s_skip = false;
+
+double r2(double v) { return std::round(v * 100) / 100; }
+std::string key(GJGameLevel* l) { return "seguir-" + std::string(l->m_levelName); }
+
+void start(GJBaseGameLayer* g, bool editor) {
+    s_run = {};
+    if (!g->m_level || !ready() || !Mod::get()->getSettingValue<bool>("enviar")) return;
+    s_run.file = Mod::get()->getSavedValue<std::string>(key(g->m_level), "");
+    if (s_run.file.empty()) return;
+    s_run.on = true;
+    s_run.editor = editor;
+    for (auto o : CCArrayExt<GameObject*>(g->m_objects))
+        if (o->m_objectID == 211 && o->m_startPosition.x < 10 && std::abs(o->m_scaleX) < .012f) { s_run.mark = o; break; }
+}
+
+void step(GJBaseGameLayer* g, float dt) {
+    auto& r = s_run;
+    auto p = g->m_player1;
+    if (!r.on || r.dead || !p) return;
+    r.t += dt;
+    if (!std::exchange(s_skip, false)) { r.frames++; r.slow += dt > .025f; r.worst = std::max<double>(r.worst, dt); }
+    if (r.t < r.next || r.path.size() >= 6000) return;
+    r.next = r.t + 1 / 30.;
+    auto q = p->getPosition();
+    int mode = p->m_isShip ? 1 : p->m_isBall ? 2 : p->m_isBird ? 3 : p->m_isDart ? 4 : p->m_isRobot ? 5 : p->m_isSpider ? 6 : p->m_isSwing ? 7 : 0;
+    auto v = matjson::Value::array();
+    for (double n : {r2(r.t), r2(q.x), r2(q.y)}) v.push(n);
+    v.push(mode);
+    v.push(p->m_isUpsideDown ? -1 : 1);
+    if (r.mark) { auto m = r.mark->getRealPosition(); v.push(r2(m.x)); v.push(r2(m.y)); }
+    r.path.push(v);
+}
+
+void finish(GJBaseGameLayer* g) {
+    if (!s_run.on) return;
+    auto r = std::exchange(s_run, {});
+    if (r.t < .5 || !g->m_player1) return;
+    auto q = g->m_player1->getPosition();
+    auto body = matjson::makeObject({
+        {"archivo", r.file}, {"modo", r.editor ? "editor" : "juego"}, {"auto", s_auto}, {"murio", r.dead}, {"choques", r.hits},
+        {"t", r2(r.t)}, {"x", r2(q.x)}, {"y", r2(q.y)},
+        {"cuadros", r.frames}, {"lentos", r.slow}, {"peor_ms", r2(r.worst * 1000)},
+        {"toques", r.taps}, {"ruta", r.path}});
+    auto req = request();
+    req.header("Content-Type", "application/json");
+    req.bodyString(body.dump(matjson::NO_INDENTATION));
+    async::spawn(req.post(setting("servidor") + "/partidas"), [](web::WebResponse res) {
+        if (!res.ok()) log::warn("Partida no enviada: {}", problem(res));
+    });
+}
+void died(PlayerObject* p) {
+    if (!s_run.on) return;
+    if (!s_auto) { s_run.dead = true; return; }
+    if (!p || s_run.hits.size() >= 500) return;
+    auto v = matjson::Value::array();
+    v.push(r2(s_run.t)); v.push(r2(p->getPositionX())); v.push(r2(p->getPositionY()));
+    s_run.hits.push(v);
+}
+}
+
+bool ready() { return setting("servidor").starts_with("https://") && !setting("clave").empty(); }
+
+void list(std::function<void(Result<std::vector<Item>>)> done) {
+    async::spawn(request().get(setting("servidor") + "/niveles"), [done](web::WebResponse res) {
+        if (!res.ok()) return done(Err(problem(res)));
+        auto js = res.json();
+        if (js.isErr() || !js.unwrap().isArray()) return done(Err("El servidor respondio algo raro"));
+        std::vector<Item> v;
+        for (auto const& i : js.unwrap()) {
+            Item it{i["nombre"].asString().unwrapOr(""), i["fecha"].asString().unwrapOr("")};
+            if (it.name.ends_with(".gdanim")) v.push_back(it);
+        }
+        std::ranges::sort(v, [](auto& a, auto& b) { return a.date > b.date; }); // fechas ISO: orden alfabético
+        done(Ok(v));
+    });
+}
+
+void fetch(std::string name, std::function<void(Result<std::string>)> done) {
+    for (char c : name) if (!isalnum(uint8_t(c)) && !strchr("._-", c)) return done(Err("Nombre de nivel no valido"));
+    async::spawn(request().get(setting("servidor") + "/niveles/" + name), [done](web::WebResponse res) {
+        if (!res.ok()) return done(Err(problem(res)));
+        auto const& d = res.data();
+        done(Ok(std::string(d.begin(), d.end())));
+    });
+}
+
+void upload(std::string name, std::vector<uint8_t> data) {
+    auto req = request();
+    req.body(std::move(data));
+    async::spawn(req.put(setting("servidor") + "/niveles/" + name), [](web::WebResponse res) {
+        if (!res.ok()) log::warn("Captura no enviada: {}", problem(res));
+    });
+}
+void automatic(bool on) { s_auto = on; }
+void skipFrame() { s_skip = true; }
+
+void follow(GJGameLevel* level, std::string const& file) {
+    if (level) Mod::get()->setSavedValue(key(level), file);
+}
+}
+
+class $modify(LinkEditor, LevelEditorLayer) {
+    void onPlaytest() {
+        LevelEditorLayer::onPlaytest();
+        link::start(this, true);
+    }
+    void onStopPlaytest() {
+        link::finish(this);
+        LevelEditorLayer::onStopPlaytest();
+    }
+    void playerTookDamage(PlayerObject* p) {
+        LevelEditorLayer::playerTookDamage(p);
+        link::died(p);
+    }
+    void postUpdate(float dt) {
+        LevelEditorLayer::postUpdate(dt);
+        if (m_playbackMode == PlaybackMode::Playing) link::step(this, dt);
+    }
+};
+
+class $modify(LinkEditorUI, EditorUI) {
+    void playtestStopped() {
+        link::finish(m_editorLayer);
+        EditorUI::playtestStopped();
+    }
+};
+
+class $modify(LinkPlay, PlayLayer) {
+    void resetLevel() {
+        link::finish(this);
+        PlayLayer::resetLevel();
+        link::start(this, false);
+    }
+    void destroyPlayer(PlayerObject* p, GameObject* o) {
+        PlayLayer::destroyPlayer(p, o);
+        if (p && p->m_isDead) link::died(p);
+    }
+    void levelComplete() {
+        link::finish(this);
+        PlayLayer::levelComplete();
+    }
+    void onQuit() {
+        link::finish(this);
+        PlayLayer::onQuit();
+    }
+    void postUpdate(float dt) {
+        PlayLayer::postUpdate(dt);
+        link::step(this, dt);
+    }
+};
+
+class $modify(LinkInput, GJBaseGameLayer) {
+    void handleButton(bool down, int button, bool p1) {
+        GJBaseGameLayer::handleButton(down, button, p1);
+        auto& r = link::s_run;
+        if (!r.on || r.dead || r.taps.size() >= 4000) return;
+        auto v = matjson::Value::array();
+        v.push(link::r2(r.t)); v.push(down ? 1 : 0);
+        r.taps.push(v);
+    }
+};

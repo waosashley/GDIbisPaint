@@ -49,3 +49,11 @@ mod con **Importar animación**, en un nivel vacío a velocidad normal. Necesita
 
 `tools/nivel_wafers.py` es un ejemplo de nivel jugable con el video de fondo: comprueba con un simulador del cubo que
 todos los saltos se pueden pasar, y `tools/preview_nivel.py` crea un video de cómo se vería.
+
+## Conexión con un servidor de niveles (opcional)
+
+En los ajustes del mod se ponen la dirección `https` y la clave de un servidor propio con `GET/PUT /niveles/<nombre>` y
+`POST /partidas` (cabecera `Authorization: Bearer <clave>`). Sin ellas, el mod no se conecta a nada.
+
+- **Nivel de Claude**: descarga y coloca un `.gdanim`. Las pruebas de ese nivel se envían (recorrido, toques, muerte, tirones).
+- **Autoprueba**: en un nivel vacío del editor, trae el último nivel, lo juega con su `.toques.json` y envía capturas.

@@ -1,6 +1,9 @@
 #include "PaintLayer.hpp"
+#include "Auto.hpp"
 #include "LevelExport.hpp"
+#include "Link.hpp"
 #include "Popups.hpp"
+#include <Geode/ui/GeodeUI.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 
@@ -558,6 +561,8 @@ void PaintLayer::openMenu() {
         {"Nuevo lienzo", icon("plus", 22), false, [this] { openNewCanvas(); }},
         {"Importar imagen", icon("photo", 22), false, [this] { importImage(); }},
         {"Importar animación", icon("filter", 22), false, [this] { importAnimation(); }},
+        {"Nivel de Claude", icon("place", 22), false, [this] { openLink(); }},
+        {"Autoprueba", icon("hand", 22), autotest::active(m_lel), [this] { toggleAuto(); }},
         {"Guardar PNG", icon("save", 22), false, [this] { exportPNG(); }},
         {"Pasar al nivel", icon("place", 22), false, [this] { openExport(); }},
         {"Centrar vista", icon("full", 22), false, [this] { resetView(); }},
@@ -699,18 +704,72 @@ void PaintLayer::importAnimation() {
         auto data = file::readBinary(*path);
         if (data.isErr()) return self->notify("No se pudo leer el archivo", NotificationIcon::Error);
         auto bytes = std::move(data).unwrap();
-        auto txt = std::make_shared<std::string>(bytes.begin(), bytes.end());
-        AnimInfo a;
-        if (!readAnim(*txt, a)) return self->notify("No es una animación .gdanim", NotificationIcon::Error);
-        createQuickPopup("Animacion",
-            fmt::format("Se pondran <cy>{}</c> objetos ({:.1f} s) al comienzo del nivel.\nUsa un <cg>nivel vacio</c>, velocidad normal y modo clasico.\nPuede tardar un poco.", a.objects, a.seconds),
-            "Cancelar", "Colocar", [self, txt, a](auto, bool yes) {
-                if (!yes || !self->getParent()) return;
-                auto r = level::placeAnim(self->m_lel, a);
-                if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
-                self->notify(fmt::format("{} objetos colocados. Prueba el nivel desde el inicio", r.unwrap()), NotificationIcon::Success);
-                self->closeEditor();
-            });
+        self->placeText({bytes.begin(), bytes.end()}, "archivo");
+    });
+}
+
+void PaintLayer::placeText(std::string data, std::string source) {
+    auto txt = std::make_shared<std::string>(std::move(data));
+    AnimInfo a;
+    if (!readAnim(*txt, a)) return notify("No es una animación .gdanim", NotificationIcon::Error);
+    createQuickPopup("Animacion",
+        fmt::format("Se pondran <cy>{}</c> objetos ({:.1f} s) al comienzo del nivel.\nUsa un <cg>nivel vacio</c>, velocidad normal y modo clasico.\nPuede tardar un poco.", a.objects, a.seconds),
+        "Cancelar", "Colocar", [self = Ref(this), txt, a, source](auto, bool yes) {
+            if (!yes || !self->getParent()) return;
+            auto r = level::placeAnim(self->m_lel, a);
+            if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
+            link::follow(self->m_lel->m_level, source);
+            self->notify(fmt::format("{} objetos colocados. Prueba el nivel desde el inicio", r.unwrap()), NotificationIcon::Success);
+            self->closeEditor();
+        });
+}
+
+bool PaintLayer::isOpen() { return s_open; }
+
+void PaintLayer::toggleAuto() {
+    if (autotest::active(m_lel)) {
+        autotest::stop(m_lel);
+        return notify("Autoprueba apagada", NotificationIcon::Info);
+    }
+    if (!link::ready()) return openLink();
+    if (m_lel->m_objects->count()) return notify("Usa un nivel vacío: la autoprueba reemplaza todo", NotificationIcon::Warning);
+    createQuickPopup("Autoprueba",
+        "Este nivel traera el <cy>ultimo nivel del servidor</c>, lo jugara solo y enviara capturas y resultados.\nSeguira buscando niveles nuevos hasta que la apagues o salgas del nivel.\n<cr>Usa un nivel solo para esto.</c>",
+        "Cancelar", "Activar", [self = Ref(this)](auto, bool yes) {
+            if (!yes || !self->getParent()) return;
+            auto r = autotest::start(self->m_lel);
+            if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
+            self->closeEditor();
+        });
+}
+
+void PaintLayer::openLink() {
+    commitPending();
+    if (!link::ready()) {
+        createQuickPopup("Conexion", "Pon la <cy>direccion</c> (https) y la <cy>clave</c> de tu servidor en los ajustes del mod.", "Cancelar", "Ajustes",
+            [](auto, bool yes) { if (yes) openSettingsPopup(Mod::get()); });
+        return;
+    }
+    notify("Buscando niveles...", NotificationIcon::Loading);
+    link::list([self = Ref(this)](Result<std::vector<link::Item>> res) {
+        if (!self->getParent()) return;
+        if (res.isErr()) return self->notify(res.unwrapErr(), NotificationIcon::Error);
+        auto items = res.unwrap();
+        if (items.empty()) return self->notify("Todavía no hay niveles en el servidor", NotificationIcon::Info);
+        std::vector<GridItem> v;
+        for (auto& it : items) {
+            if (v.size() == 8) break;
+            v.push_back({it.name.substr(0, it.name.size() - 7), nullptr, v.empty(), [self, name = it.name] {
+                if (!self->getParent()) return;
+                self->notify("Descargando...", NotificationIcon::Loading);
+                link::fetch(name, [self, name](Result<std::string> r) {
+                    if (!self->getParent()) return;
+                    if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
+                    self->placeText(r.unwrap(), name);
+                });
+            }});
+        }
+        GridPopup::open("Niveles de Claude", std::move(v), 2, true);
     });
 }
 

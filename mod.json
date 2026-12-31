@@ -4,12 +4,17 @@
     "gd": { "android": "2.2091" },
     "id": "waosashley.gdibispaint",
     "name": "GD Ibis Paint",
-    "version": "v1.0.0",
+    "version": "v1.1.0",
     "developer": "waosashley",
     "description": "Lienzo de dibujo con capas, pinceles, cubo e importar imagenes dentro del editor.",
-    "tags": ["editor", "offline", "utility"],
+    "tags": ["editor", "utility"],
     "dependencies": {
         "geode.node-ids": { "version": ">=v1.23.3", "required": false }
+    },
+    "settings": {
+        "servidor": { "type": "string", "name": "Servidor de niveles", "description": "Direccion https de tu servidor, por ejemplo https://ejemplo.org:8443. Vacio: sin conexion.", "default": "" },
+        "clave": { "type": "string", "name": "Clave del servidor", "description": "Da acceso a tu servidor: no la compartas ni la muestres en videos.", "default": "" },
+        "enviar": { "type": "bool", "name": "Enviar mis pruebas", "description": "Al probar un nivel colocado con este mod, envia a tu servidor el recorrido, los toques, donde mueres y si hubo tirones. No envia nada de otros niveles.", "default": true }
     },
     "resources": { "sprites": ["resources/*.png"] }
 }
