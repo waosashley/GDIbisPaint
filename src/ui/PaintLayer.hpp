@@ -57,6 +57,9 @@ private:
     void placeText(std::string data, std::string source);
     void openLink();
     void toggleAuto();
+    void sendLevel();
+    void sendNote();
+    void sendID();
     void importBytes(std::vector<uint8_t> data);
     void exportPNG();
     void doUndo();

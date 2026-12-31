@@ -563,6 +563,9 @@ void PaintLayer::openMenu() {
         {"Importar animación", icon("filter", 22), false, [this] { importAnimation(); }},
         {"Nivel de Claude", icon("place", 22), false, [this] { openLink(); }},
         {"Autoprueba", icon("hand", 22), autotest::active(m_lel), [this] { toggleAuto(); }},
+        {"Enviar a Claude", icon("up", 22), false, [this] { sendLevel(); }},
+        {"Nota a Claude", icon("text", 22), false, [this] { sendNote(); }},
+        {"Referencia por ID", icon("photo", 22), false, [this] { sendID(); }},
         {"Guardar PNG", icon("save", 22), false, [this] { exportPNG(); }},
         {"Pasar al nivel", icon("place", 22), false, [this] { openExport(); }},
         {"Centrar vista", icon("full", 22), false, [this] { resetView(); }},
@@ -722,6 +725,39 @@ void PaintLayer::placeText(std::string data, std::string source) {
             self->notify(fmt::format("{} objetos colocados. Prueba el nivel desde el inicio", r.unwrap()), NotificationIcon::Success);
             self->closeEditor();
         });
+}
+
+void PaintLayer::sendLevel() {
+    if (!link::ready()) return openLink();
+    if (!m_lel->m_objects->count()) return notify("El nivel está vacío", NotificationIcon::Info);
+    notify("Enviando el nivel...", NotificationIcon::Loading);
+    link::share(m_lel->m_level, m_lel->getLevelString(), "editor", [self = Ref(this)](bool ok) {
+        if (self->getParent()) self->notify(ok ? "Nivel enviado" : "No se pudo enviar", ok ? NotificationIcon::Success : NotificationIcon::Error);
+    });
+}
+
+void PaintLayer::sendNote() {
+    if (!link::ready()) return openLink();
+    // La nota va con el punto del nivel que se está viendo
+    InputPopup::open("Nota sobre esta parte del nivel", "", [self = Ref(this), at = level::viewCenter(m_lel)](std::string t) {
+        if (!self->getParent()) return;
+        link::note(self->m_lel->m_level, t, at, [self](bool ok) {
+            if (self->getParent()) self->notify(ok ? "Nota enviada" : "No se pudo enviar", ok ? NotificationIcon::Success : NotificationIcon::Error);
+        });
+    });
+}
+
+void PaintLayer::sendID() {
+    if (!link::ready()) return openLink();
+    InputPopup::open("ID del nivel de referencia", "", [self = Ref(this)](std::string t) {
+        if (!self->getParent()) return;
+        auto id = numFromString<int>(t).unwrapOr(0);
+        if (id <= 0) return self->notify("Escribe solo el número del nivel", NotificationIcon::Error);
+        self->notify("Descargando el nivel...", NotificationIcon::Loading);
+        link::shareByID(id, [self](Result<> r) {
+            if (self->getParent()) self->notify(r.isOk() ? "Referencia enviada" : r.unwrapErr(), r.isOk() ? NotificationIcon::Success : NotificationIcon::Error);
+        });
+    });
 }
 
 bool PaintLayer::isOpen() { return s_open; }

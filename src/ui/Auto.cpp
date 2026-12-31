@@ -79,7 +79,7 @@ class Runner : public CCNode {
     enum class State { Wait, Busy, Ready, Playing };
     LevelEditorLayer* m_lel = nullptr;
     State m_state = State::Wait;
-    float m_timer = 0, m_shotAt = 0, m_length = 0;
+    float m_busy = 0, m_timer = 0, m_shotAt = 0, m_length = 0;
     size_t m_placed = 0;
     bool m_oldIgnore = false;
     std::string m_name, m_seen;
@@ -88,8 +88,23 @@ class Runner : public CCNode {
     void say(std::string const& t, NotificationIcon i = NotificationIcon::Info) { Notification::create(t, i, 2)->show(); }
     void idle(float wait) { m_state = State::Wait; m_timer = wait; }
 
+    // Primero los niveles que se hayan pedido por ID (uno por vuelta), luego lo nuevo que haya para probar
     void look() {
         m_state = State::Busy;
+        link::pending([self = Ref(this)](std::vector<int> ids) {
+            if (!self->getParent()) return;
+            if (ids.empty()) return self->newest();
+            auto id = ids.front();
+            // Aunque falle no se repite: así no se insiste al servidor del juego
+            Mod::get()->setSavedValue("mandado-" + std::to_string(id), true);
+            link::shareByID(id, [self, id](Result<> r) {
+                if (!self->getParent()) return;
+                self->say(r.isOk() ? fmt::format("Referencia {} enviada", id) : r.unwrapErr(), r.isOk() ? NotificationIcon::Success : NotificationIcon::Error);
+                self->idle(12);
+            });
+        });
+    }
+    void newest() {
         link::list([self = Ref(this)](Result<std::vector<link::Item>> r) {
             if (!self->getParent()) return;
             if (r.isErr() || r.unwrap().empty()) return self->idle(15);
@@ -176,7 +191,11 @@ public:
         removeFromParent();
     }
     void update(float dt) override {
-        if (m_state == State::Busy) return;
+        if (m_state == State::Busy) {           // sin respuesta en dos minutos: se vuelve a intentar
+            if ((m_busy += dt) > 120) { m_busy = 0; idle(10); }
+            return;
+        }
+        m_busy = 0;
         if (m_state == State::Playing) {
             m_timer += dt;
             bool over = m_timer > m_length + 1.5f;

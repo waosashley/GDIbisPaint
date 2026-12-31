@@ -3,6 +3,8 @@
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
+#include <Geode/binding/LevelDownloadDelegate.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
 #include <asp/time/Duration.hpp>
@@ -124,12 +126,75 @@ void fetch(std::string name, std::function<void(Result<std::string>)> done) {
     });
 }
 
-void upload(std::string name, std::vector<uint8_t> data) {
+void upload(std::string name, std::vector<uint8_t> data, std::function<void(bool)> done) {
     auto req = request();
     req.body(std::move(data));
-    async::spawn(req.put(setting("servidor") + "/niveles/" + name), [](web::WebResponse res) {
-        if (!res.ok()) log::warn("Captura no enviada: {}", problem(res));
+    async::spawn(req.put(setting("servidor") + "/niveles/" + name), [done](web::WebResponse res) {
+        if (!res.ok()) log::warn("Subida rechazada: {}", problem(res));
+        if (done) done(res.ok());
     });
+}
+void share(GJGameLevel* l, std::string const& data, std::string kind, std::function<void(bool)> done) {
+    std::string name;
+    for (char c : std::string(l->m_levelName)) if (isalnum(uint8_t(c)) && name.size() < 40) name += c;
+    int id = l->m_levelID.value();
+    auto info = matjson::makeObject({
+        {"tipo", kind}, {"id", id}, {"nombre", std::string(l->m_levelName)}, {"autor", std::string(l->m_creatorName)},
+        {"cancion", l->m_songID}, {"pista", l->m_audioTrack}, {"canciones", std::string(l->m_songIDs)},
+        {"estrellas", l->m_stars.value()}, {"demon", l->m_demon.value()}, {"dificultad", int(l->m_difficulty)}});
+    auto text = info.dump(matjson::NO_INDENTATION) + "\n" + data;
+    upload(fmt::format("{}-{}-{}.nivel.txt", kind, id, name.empty() ? "nivel" : name), {text.begin(), text.end()}, std::move(done));
+}
+struct Download : LevelDownloadDelegate {
+    int id = 0;
+    std::function<void(Result<>)> done;
+    LevelDownloadDelegate* before = nullptr;
+    void end(Result<> r) {
+        auto m = GameLevelManager::get();
+        if (m->m_levelDownloadDelegate == this) m->m_levelDownloadDelegate = before;
+        if (auto f = std::exchange(done, {})) f(std::move(r));
+    }
+    void levelDownloadFinished(GJGameLevel* l) override {
+        std::string data = l ? std::string(l->m_levelString) : "";
+        if (data.empty()) return end(Err("El juego no pudo leer ese nivel"));
+        share(l, data, "ref", [this](bool ok) { ok ? end(Ok()) : end(Err("No se pudo enviar al servidor")); });
+    }
+    void levelDownloadFailed(int) override { end(Err("El juego no encontro ese nivel")); }
+};
+void shareByID(int id, std::function<void(Result<>)> done) {
+    static Download d;                                  // una descarga a la vez
+    auto m = GameLevelManager::get();
+    static time_t since = 0;                            // si una descarga se quedó colgada, al minuto se olvida
+    if (d.done && time(nullptr) - since > 60) d.end(Err("La descarga tardo demasiado"));
+    if (d.done || m->m_levelDownloadDelegate) return done(Err("Espera a que termine la otra descarga"));
+    since = time(nullptr);
+    d.id = id;
+    d.done = std::move(done);
+    d.before = nullptr;
+    m->m_levelDownloadDelegate = &d;
+    m->downloadLevel(id, false, 0);
+}
+void pending(std::function<void(std::vector<int>)> done) {
+    fetch("pedidos.txt", [done](Result<std::string> r) {
+        std::vector<int> v;
+        if (r.isOk()) {
+            std::string n;
+            for (char c : r.unwrap() + " ") {
+                if (isdigit(uint8_t(c)) && n.size() < 10) { n += c; continue; }
+                auto id = numFromString<int>(n).unwrapOr(0);
+                if (id > 0 && v.size() < 20 && !Mod::get()->getSavedValue<bool>("mandado-" + n, false)) v.push_back(id);
+                n.clear();
+            }
+        }
+        done(v);
+    });
+}
+void note(GJGameLevel* l, std::string text, CCPoint at, std::function<void(bool)> done) {
+    auto req = request();
+    req.header("Content-Type", "application/json");
+    req.bodyString(matjson::makeObject({{"nota", text}, {"archivo", Mod::get()->getSavedValue<std::string>(key(l), "")},
+        {"x", r2(at.x)}, {"y", r2(at.y)}}).dump(matjson::NO_INDENTATION));
+    async::spawn(req.post(setting("servidor") + "/partidas"), [done](web::WebResponse res) { done(res.ok()); });
 }
 void automatic(bool on) { s_auto = on; }
 void skipFrame() { s_skip = true; }

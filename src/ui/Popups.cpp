@@ -63,7 +63,7 @@ bool InputPopup::setup(std::string title, std::string initial, std::function<voi
     setTitle(std::move(title), "geode.loader/mdFontB.fnt", .5f, 17);
     m_input = TextInput::create(260, "Escribe aquí", "geode.loader/mdFont.fnt");
     m_input->setFilter(""); // admite tildes y ñ
-    m_input->setMaxCharCount(60);
+    m_input->setMaxCharCount(100);
     m_input->setString(initial);
     place(m_mainLayer, m_input, {20, 52, 260, 30});
     place(m_mainLayer, button(100, 26, text("Aceptar", 15), [this, done] {

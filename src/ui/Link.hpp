@@ -10,7 +10,14 @@ void list(std::function<void(geode::Result<std::vector<Item>>)> done);          
 void fetch(std::string name, std::function<void(geode::Result<std::string>)> done);
 // Desde ahora las pruebas de este nivel se envían (si está activado en los ajustes)
 void follow(GJGameLevel* level, std::string const& file);
-void upload(std::string name, std::vector<uint8_t> data);
+void upload(std::string name, std::vector<uint8_t> data, std::function<void(bool)> done = {});
+// Manda un nivel como referencia: una línea JSON con sus datos y luego el nivel tal como lo guarda el juego
+void share(GJGameLevel* level, std::string const& data, std::string kind, std::function<void(bool)> done);
+// El juego descarga el nivel con ese ID y lo manda como referencia
+void shareByID(int id, std::function<void(geode::Result<>)> done);
+// IDs pedidos en pedidos.txt del servidor que todavía no se han mandado; vacío si no hay
+void pending(std::function<void(std::vector<int>)> done);
+void note(GJGameLevel* level, std::string text, cocos2d::CCPoint at, std::function<void(bool)> done);
 // Autoprueba: los choques se apuntan sin terminar la prueba; skipFrame descuenta el tirón de una captura
 void automatic(bool on);
 void skipFrame();
