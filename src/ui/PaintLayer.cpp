@@ -3,6 +3,7 @@
 #include "Chat.hpp"
 #include "LevelExport.hpp"
 #include "Link.hpp"
+#include "Update.hpp"
 #include "Popups.hpp"
 #include <Geode/ui/GeodeUI.hpp>
 #include <Geode/utils/async.hpp>
@@ -569,6 +570,7 @@ void PaintLayer::openMenu() {
         {"Enviar a Claude", icon("up", 22), false, [this] { sendLevel(); }},
         {"Nota a Claude", icon("text", 22), false, [this] { sendNote(); }},
         {"Referencia por ID", icon("photo", 22), false, [this] { sendID(); }},
+        {"Actualizar mod", icon("down", 22), false, [this] { if (!link::ready()) return openLink(); notify("Buscando...", NotificationIcon::Loading); update::check(true); }},
         {"Guardar PNG", icon("save", 22), false, [this] { exportPNG(); }},
         {"Pasar al nivel", icon("place", 22), false, [this] { openExport(); }},
         {"Centrar vista", icon("full", 22), false, [this] { resetView(); }},
