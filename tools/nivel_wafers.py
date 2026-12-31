@@ -3,6 +3,7 @@
   python3 tools/nivel_wafers.py video_12fps.mp4 nivel.gdanim [recorrido.json]
 El video va por escenas: cada una espera en el punto del nivel donde le toca y avanza pegada al jugador."""
 import argparse, json, multiprocessing, os, random, sys
+import numpy as np
 import arte as A
 import gameplay as P
 import video2gd as V
@@ -168,12 +169,20 @@ def main():
     box(1+CAM, -60, 1000, 120, BLACK, -1, 2, [fr], 1)     # suelo opaco: el video no lo tapa
     trig(1, 901, f"51,@G{fr}@,58,1,10,{END+1:.2f},30,0,28,0,29,0")
     # --- jugabilidad
+    low = {(round(x), b) for x, s, b in spikes if s > 0 and b > 0}; high = {(round(x), b) for x, s, b in spikes if s < 0 and b < P.C}|{(round(x), P.C) for x, s, b in spikes if s < 0 and any(q[2] == P.C and q[1]-q[0] == 30 and round((q[0]+q[1])/2) == round(x) for q in solids)}
     def solid(x0, x1, y0, y1, edge, g):
         cells = lambda a, b: [a+15+30*i for i in range(int((b-a)//30))]+([b-15] if (b-a) % 30 > .5 else []) if b-a >= 30 else [(a+b)/2]
         k = min(1, (y1-y0)/30)
         for x in cells(x0, x1):
             for y in cells(y0, y1): out.append(f"1,1,2,{x:.3f},3,{y:.3f},24,5,25,1,20,1,64,1,67,1,135,1" + (f",128,1,129,{k:.3f}" if k < 1 else "") + ";")
         roof = 5
+        if x1-x0 == 30 and (round((x0+x1)/2), y1) in low: r = [((x0+x1)/2+q[0], *q[1:]) for q in A.bottle(y1, int(x0)//30)]
+        elif x1-x0 == 30 and (round((x0+x1)/2), y0) in high: r = [((x0+x1)/2+q[0], y0+q[1], *q[2:]) for q in A.knife(y1-y0)]
+        elif y0 == 0 and 40 < x1-x0 < 76 and 14 < y1 < 62: r = [((x0+x1)/2+q[0], *q[1:]) for q in A.anvil(x1-x0, y1)]
+        else: r = None
+        if r is not None:
+            for x, y, w, h, c, z in r: box(x, y, w, h, V.hsv(c), 5, z, [g] if z == 3 else [], 1)
+            return
         for x, y, w, h, c, z in A.block(x0, x1, y0, y1, y0 > 0, int(x0)//7): box(x, y, w, h, V.hsv(c), 5, z, [g] if z == roof and c != A.K else [], 1)
     cols = [(255, 255, 90), (90, 235, 255), (150, 255, 130), (255, 255, 255)]
     def flash(t, g, c, hold=.05, fade=.3): trig(X(t), 1006, f"51,@G{g}@,52,1,45,0,46,{hold},47,{fade},7,{c[0]},8,{c[1]},9,{c[2]}")
@@ -184,10 +193,13 @@ def main():
         for dx, dy, w, h, c, q, *rot in rs: box(x+dx, y+dy, w, h, V.hsv(c), z, order+q, groups, 1, *rot)
     for i, (x, side, b) in enumerate(spikes):              # el pincho real va oculto; encima, un lápiz
         out.append(f"1,8,2,{x:.3f},3,{b+15 if side > 0 else b-15},6,{0 if side > 0 else 180},24,5,25,3,20,1,64,1,67,1,135,1;")
-        r = A.pencil(i); draw(r if side > 0 else A.flip(r), x, b, 5, [], 10)
-    for x, y, r in saws: out.append(f"1,{1707 if r < 20 else 1706},2,{x:.3f},3,{y:.2f},24,5,25,30,20,1,64,1,67,1;")
+        r = A.nozzle(i) if (round(x), b) in low and side > 0 else A.tip() if (round(x), b) in high and side < 0 else A.pencil(i); draw(r if side > 0 else A.flip(r), x, b, 5, [], 10)
+    for x, y, r in saws:                                # la sierra real va oculta; encima, una estrella ninja que gira
+        out.append(f"1,{1707 if r < 20 else 1706},2,{x:.3f},3,{y:.2f},20,1,64,1,67,1,135,1;"); g, c = group(), group()
+        draw(A.star(r), x, y, 5, [g], 30); box(x, y, .3, .3, BLACK, 5, 29, [g, c], 1)
+        trig(X(max(0, T(x)-1.6)), 1346, f"51,@G{g}@,71,@G{c}@,68,0,69,{-4 if r < 20 else -3},10,4,30,0")
     for x, y, k in orbs:                                # almohadillas: rebote automático en el golpe
-        if k in P.PAD: g = y == 0 or any(q[2] == 0 and abs(q[3]-y) < .01 and q[0]-1 < x < q[1]+1 for q in solids); out.append(f"1,{35 if k == 'pad_amarilla' else 140},2,{x:.3f},3,{y+2 if g else y-2:.2f},{'' if g else '6,180,'}24,5,25,30,20,1,64,1,67,1;")
+        if k in P.PAD: g = y == 0 or any(q[2] == 0 and abs(q[3]-y) < .01 and q[0]-1 < x < q[1]+1 for q in solids); out.append(f"1,{35 if k == 'pad_amarilla' else 140},2,{x:.3f},3,{y+2 if g else y-2:.2f},{'' if g else '6,180,'}20,1,64,1,67,1,135,1;"); q = group(); flash(T(x), q, (255, 255, 255), .03, .3); r = A.button(k == 'pad_rosa'); draw(r if g else A.flip(r), x, y, 5, [q], 25)
     orbs = [o for o in orbs if o[2] not in P.PAD]
     ORB = {"amarillo": 36, "rosa": 141, "rojo": 1333, "verde": 1022, "dash": 1704, "arana": 3004}
     for x, y, k in orbs:                                # el orbe real va oculto; encima, un mango de su color
@@ -196,6 +208,28 @@ def main():
         y = next(q[1] for q in path if q[0] >= (t0+t1)/2)+15; x = X(t0)+34; e = X(t1)
         while x < e-8: box(x, y, 14, 4, V.hsv((60, 240, 180)), 5, 2, [], 1); x += 24
         box(e, y, 6, 26, V.hsv((60, 240, 180)), 5, 2, [], 1)
+    # --- adornos de la serie: solo donde no hay nada que esquivar ni pasa el jugador
+    px_, py_ = np.array([X(q[0]) for q in path]), np.array([q[1] for q in path]); used = []
+    def free(x, w, y0, y1, m=16):
+        k = (px_ > x-w/2-20) & (px_ < x+w/2+20)
+        if not k.any() or ((py_[k] < y1+m) & (py_[k]+30 > y0-m)).any(): return False
+        hit = lambda a, b, c, d: a < x+w/2 and b > x-w/2 and c < y1 and d > y0
+        return not (any(hit(q[0]-4, q[1]+4, q[2]-3, q[3]+3) for q in solids) or any(hit(q[0]-16, q[0]+16, *((q[2], q[2]+32) if q[1] > 0 else (q[2]-32, q[2]))) for q in spikes)
+            or any(hit(q[0]-q[2]*1.3, q[0]+q[2]*1.3, q[1]-q[2]*1.3, q[1]+q[2]*1.3) for q in saws) or any(hit(q[0]-24, q[0]+24, q[1]-24, q[1]+24) for q in orbs) or any(hit(*q) for q in used))
+    THINGS = [("cucaracha", lambda: A.prop("cucaracha", .8), 23, 19), ("carro", lambda: A.prop("carro", 1.35), 60, 34), ("oso", lambda: A.prop("oso", 1.2), 36, 47), ("puerta P", lambda: A.door(1), 34, 54), ("buzon", lambda: A.prop("buzon", 1.7), 52, 45),
+        ("carta1", lambda: A.prop("carta1", 1.5), 37, 35), ("tele", lambda: A.tv(.72), 52, 40), ("puerta N", lambda: A.door(1, "N"), 34, 54), ("carta3", lambda: A.prop("carta3", 1.5), 35, 41), ("carta4", lambda: A.prop("carta4", 1.5), 35, 41), ("puerta O", lambda: A.door(1, "O"), 34, 54)]
+    count = {}; signs = 0; last = -1900; x = 60
+    while x < X(END)+60:
+        order = sorted(range(len(THINGS)), key=lambda i: (count.get(i, 0), -THINGS[i][2]*THINGS[i][3]))
+        for y in (0, 30, 60, 95, 130, 165, 200):
+            if signs < 4 and x > last+1900 and y in (60, 95, 130, 165) and free(x, 134, y-22, y+36, 10):
+                signs += 1; last = x; used.append((x-75, x+75, y-26, y+40)); draw(A.sign(), x, y, -1, [], 10)
+                out.append(f"1,914,2,{x:.3f},3,{y+17:.2f},32,.36,24,-1,25,18,21,1001,20,1,64,1,67,1,31,UFJPSElCSURPIFNBTFRBUg==;"); break
+            i = next((i for i in order if (y == 0 or THINGS[i][0][:5] in ("carta",)) and (THINGS[i][0] != "cucaracha" or count.get(i, 0) < 6) and free(x, THINGS[i][2]+6, y, y+THINGS[i][3])), None)
+            if i is not None and (y == 0 or count.get(i, 0) < 4):
+                count[i] = count.get(i, 0)+1; w = THINGS[i][2]; used.append((x-w/2-26, x+w/2+26, y, y+THINGS[i][3])); draw(THINGS[i][1](), x, y, -1, [], 10); break
+        x += 15
+    print("  adornos:", {THINGS[i][0]: n for i, n in count.items()}, "carteles:", signs)
     x = 0
     while x < X(END)+500:                               # piso de baldosas
         box(x+30, -24, 57, 34, V.hsv((214, 204, 190) if x//60 % 2 else (188, 176, 164)), -1, 3, [], 1); box(x+30, -4.5, 60, 5, V.hsv((120, 84, 70)), -1, 4, [], 1); x += 60

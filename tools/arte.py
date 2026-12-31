@@ -106,3 +106,55 @@ def block(x0, x1, y0, y1, hanging, seed):
             if door: r.append((x+ww*.28, y, 1.8, 1.8, (250, 210, 70), 8))
             else: r += [(x, y, 1.3, H, K, 8), (x-ww*.25, y+H*.22, ww*.28, H*.3, (206, 236, 250), 8)]
     return r
+
+# --- objetos de la serie (tools/objetos.json: pasados a pixel art desde los capítulos; los demás, dibujados aquí)
+OBJ = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "objetos.json")))
+def soft(c, dim=.8): return tuple(int(v*dim+18) for v in c)          # los adornos van apagados para no confundirse con obstáculos
+def prop(name, k):
+    """Objeto apoyado en y=0 y centrado en x=0; k = tamaño de cada cuadro."""
+    o = OBJ[name]; return [((x+w/2-o["w"]/2)*k, (y+h/2)*k, w*k+.12, h*k+.12, soft(o["pal"][c]), i) for i, (x, y, w, h, c) in enumerate(o["r"])]
+def star(r):
+    """Estrella ninja: cuatro puntas, para las sierras. Las piezas llevan su ángulo."""
+    rs = []; q = r*1.12
+    for grow, c, z in ((2.6, K, 0), (0, (206, 208, 214), 1)):
+        for a in (45, 135):
+            for w, l in ((.62, 1.0), (.42, 1.45), (.22, 1.85)): rs.append((0, 0, q*l+grow*1.3, q*w+grow, c, z, a))
+    return rs+[(0, 0, r*.42, r*.42, K, 2, 45), (0, 0, r*.2, r*.2, (206, 50, 46), 3, 45)]
+def button(pink):
+    """Botón rojo gigante, para las almohadillas (rosa: rebote corto)."""
+    c = (255, 120, 200) if pink else (214, 48, 46); d = tuple(int(v*.62) for v in c); l = tuple(int(v+(255-v)*.55) for v in c)
+    return [(0, 2, 34, 5, K, 0), (0, 2, 31, 2.4, (150, 150, 150), 1), (0, 5, 29, 5, K, 1), (0, 5, 26, 3.4, d, 2), (0, 7.4, 24, 4, K, 2), (0, 7, 21.4, 3.4, c, 3), (-5, 7.8, 7, 1.2, l, 4)]
+SALSA = [(206, 58, 50), (246, 196, 78), (140, 200, 146)]
+def bottle(h, i):
+    """Frasco de salsa del comedor: columna de 30 de ancho; su boquilla es el pincho."""
+    c = SALSA[i % 3]; d = tuple(int(v*.72) for v in c); l = tuple(int(v+(255-v)*.55) for v in c)
+    rs = [(0, h/2, 30, h, K, 2), (0, h/2, 26, max(2, h-4), c, 3), (9.5, h/2, 7, max(2, h-4), d, 4), (-9, h/2, 3, max(2, h*.6), l, 4)]
+    if h > 34: rs += [(0, h*.45, 26, min(24, h*.45), K, 5), (0, h*.45, 26, min(24, h*.45)-3, W, 6), (0, h*.45, 9, min(10, h*.2), c, 7)]
+    return rs
+def nozzle(i):
+    rs = [(0, 3, 26, 6, K, 0), (0, 3, 22, 3.4, W, 1)]
+    for j in range(8): w = 15-1.55*j; rs += [(0, 7.5+2.8*j, w+3, 3, K, 0), (0, 7.5+2.8*j, w, 3, (232, 232, 228), 1)]
+    return rs
+def knife(h):
+    """Cuchillo clavado en el techo; crece hacia arriba desde y=0 (abajo sigue la punta)."""
+    m = max(24, h*.42); b = h-m; rs = [(0, b+m/2, 17, m, K, 2), (0, b+m/2, 13, m-3, (98, 100, 98), 3)]+[(0, b+m*q, 4, 4, (190, 190, 190), 4) for q in (.3, .7)]
+    return rs+([(0, b/2, 28, b, K, 2), (0, b/2, 24, max(1, b-2.5), (232, 234, 238), 3), (8, b/2, 5, max(1, b-2.5), (178, 182, 190), 4), (0, b, 28, 4, K, 5)] if b > 4 else [])
+def tip():
+    rs = []
+    for j in range(10): w = 25-2.5*j; x = (28-2.7*j-w-3)*.5; rs += [(x, 1.5+3*j, w+3.4, 3.1, K, 0), (x, 1.5+3*j, max(1.2, w-.6), 3.1, (232, 234, 238), 1), (x+w*.33, 1.5+3*j, w*.2, 3.1, (178, 182, 190), 2)]
+    return rs
+def anvil(w, h):
+    c, l = (92, 94, 104), (142, 146, 158); t = min(12, h*.4)
+    return [(0, h-t/2, w, t, K, 3), (0, h-t/2, w-4, t-3.4, c, 4), (0, h-3, w-4, 2, l, 5), (0, (h-t)/2+2, w*.5, h-t+4, K, 2), (0, (h-t)/2+2, w*.5-4, h-t+2, c, 3), (0, min(5, h*.15), w*.82, min(10, h*.3), K, 3), (0, min(5, h*.15), w*.82-4, max(1, min(10, h*.3)-3.4), c, 4)]
+LETTER = {"P": ["KKK.", "K..K", "K..K", "KKK.", "K...", "K..."], "N": ["K..K", "KK.K", "KK.K", "K.KK", "K.KK", "K..K"], "O": [".KK.", "K..K", "K..K", "K..K", "K..K", ".KK."], "I": ["KKK", ".K.", ".K.", ".K.", ".K.", "KKK"]}
+def door(k, letter="P"):
+    """Puerta de un club, con su letra."""
+    rs = [(0, 27, 34, 54, K, 0), (0, 27, 31, 51, (200, 202, 200), 1), (0, 41, 17, 15, K, 2), (0, 41, 14, 12, W, 3), (0, 17, 20, 22, K, 2), (0, 17, 17, 19, W, 3), (12.5, 31, 2.4, 12, K, 2)]
+    rs += ascii_art(LETTER[letter], {"K": K}, 2.3, base=10.2, z=5); return [(x*k, y*k, w*k, h*k, soft(c), z) for x, y, w, h, c, z in rs]
+def tv(k):
+    """La tele del Rating."""
+    R = (214, 30, 30); rs = [(0, 5, 26, 4, K, 0), (0, 9, 6, 8, K, 0), (0, 32, 72, 42, K, 1), (0, 32, 67, 37, W, 2)]
+    p = [(-30, 26), (-25, 46), (-17, 22), (-12, 25), (-6, 18), (24, 18), (29, 24)]
+    for (a, b), (c, d) in zip(p, p[1:]): q = np.hypot(c-a, d-b); rs.append(((a+c)/2, (b+d)/2, q+1.2, 1.8, R, 4, -np.degrees(np.arctan2(d-b, c-a))))
+    return [(x*k, y*k, w*k, h*k, soft(c), z, *a) for x, y, w, h, c, z, *a in rs+[(12, 43, 22, 4, R, 4), (6, 48, 10, 1.6, K, 4)]]
+def sign(w=132, h=34): return [(-w*.34, -9, 4, 24, K, 0), (w*.34, -9, 4, 24, K, 0), (0, h/2, w, h, K, 1), (0, h/2, w-4, h-4, W, 2), (0, h/2, w-9, h-9, (208, 50, 46), 3), (0, h/2, w-12, h-12, W, 4)]
