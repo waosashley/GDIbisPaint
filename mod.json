@@ -1,0 +1,15 @@
+{
+    "$schema": "https://raw.githubusercontent.com/geode-sdk/geode/main/loader/resources/mod.json.schema.json",
+    "geode": "6.2.0",
+    "gd": { "android": "2.2091" },
+    "id": "waosashley.gdibispaint",
+    "name": "GD Ibis Paint",
+    "version": "v1.0.0",
+    "developer": "waosashley",
+    "description": "Lienzo de dibujo con capas, pinceles, cubo e importar imagenes dentro del editor.",
+    "tags": ["editor", "offline", "utility"],
+    "dependencies": {
+        "geode.node-ids": { "version": ">=v1.23.3", "required": false }
+    },
+    "resources": { "sprites": ["resources/*.png"] }
+}

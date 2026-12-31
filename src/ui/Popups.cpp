@@ -243,7 +243,7 @@ void ExportPopup::rebuild() {
             o.ex.pixel = m_viewPixel;
         } else {
             auto c = level::viewCenter(m_lel);
-            o.center = {std::round(c.x / 30) * 30, std::round(c.y / 30) * 30};
+            o.center = CCPoint(std::round(c.x / 30) * 30, std::round(c.y / 30) * 30);
             o.ex.pixel = m_px * .3f; // escalas exactas de 0.01: sin rendijas entre piezas
         }
         auto r = level::place(m_lel, m_img, m_res, o);

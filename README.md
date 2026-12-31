@@ -8,13 +8,24 @@ No está afiliado a ibis inc. ni a RobTop Games.
 
 - `src/core`: motor de dibujo (trazos, pinceles, capas, cubo, selección, transformar, filtros,
   proyectos y conversión a objetos). C++ puro, con pruebas.
-- `src/ui`: interfaz de Geode. **Aún no se ha compilado ni probado dentro del juego.**
+- `src/ui`: interfaz de Geode. Compila para Android de 64 y 32 bits; **falta probarla dentro del juego.**
 
 ## Cómo pasa el dibujo al nivel
 
 El dibujo se reduce a una paleta y se divide en rectángulos de un solo color. Cada uno es un bloque liso
 (objeto 211) escalado, en un canal rojo puro con su propio HSV: todos los colores caben en un canal
 (hasta cuatro si se usan transparencias). Las capas marcadas como *guía* no se exportan.
+
+## Compilar
+
+Requiere el SDK de Geode 6.2.0, su CLI y el NDK r29 o posterior (Clang 19+):
+
+    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DANDROID_ABI=arm64-v8a \
+      -DANDROID_PLATFORM=android-23 -DANDROID_STL=c++_shared \
+      -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake
+    cmake --build build
+
+Para 32 bits, `-DANDROID_ABI=armeabi-v7a`. `geode package merge` une ambos `.geode`.
 
 ## Pruebas del motor (en PC)
 

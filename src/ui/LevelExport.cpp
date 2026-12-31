@@ -5,7 +5,6 @@ using namespace geode::prelude;
 namespace level {
 namespace {
 constexpr int ObjectID = 211; // bloque liso de 30x30 que admite color
-struct Last { LevelEditorLayer* lel = nullptr; Ref<CCArray> objs; } s_last;
 
 std::vector<GJEffectManager*> managers(LevelEditorLayer* lel) {
     std::vector<GJEffectManager*> v;
@@ -63,10 +62,12 @@ CCPoint viewCenter(LevelEditorLayer* lel) {
 
 static CCArray* aliveLast(LevelEditorLayer* lel) {
     auto out = CCArray::create();
-    if (s_last.lel != lel || !s_last.objs) return out;
+    // Se guarda en la propia capa del editor: se libera sola al salir del nivel
+    auto last = typeinfo_cast<CCArray*>(lel->getUserObject("last-drawing"_spr));
+    if (!last) return out;
     std::unordered_set<GameObject*> now;
     for (auto o : CCArrayExt<GameObject*>(lel->m_objects)) now.insert(o);
-    for (auto o : CCArrayExt<GameObject*>(s_last.objs)) if (now.contains(o)) out->addObject(o);
+    for (auto o : CCArrayExt<GameObject*>(last)) if (now.contains(o)) out->addObject(o);
     return out;
 }
 
@@ -105,10 +106,10 @@ Result<size_t> place(LevelEditorLayer* lel, paint::Image const& img, paint::Expo
         auto old = aliveLast(lel);
         if (old->count()) {
             lel->addToUndoList(UndoObject::createWithArray(old, UndoCommand::DeleteMulti), false);
-            for (auto obj : CCArrayExt<GameObject*>(old->shallowCopy())) lel->removeObject(obj, true);
+            for (auto obj : CCArrayExt<GameObject*>(old)) lel->removeObject(obj, true);
         }
     }
-    s_last = {lel, arr};
+    lel->setUserObject("last-drawing"_spr, arr);
     ui->selectObjects(arr, true);
     ui->updateButtons();
     log::info("Dibujo colocado: {} objetos, canal {}, grupo {}", arr->count(), ch, st.group);
