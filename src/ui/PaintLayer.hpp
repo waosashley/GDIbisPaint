@@ -61,6 +61,7 @@ private:
     void sendLevel();
     void sendNote();
     void sendID();
+    void blankLevel();
     void importBytes(std::vector<uint8_t> data);
     void exportPNG();
     void doUndo();

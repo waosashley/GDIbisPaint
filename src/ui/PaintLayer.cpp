@@ -570,6 +570,7 @@ void PaintLayer::openMenu() {
         {"Enviar a Claude", icon("up", 22), false, [this] { sendLevel(); }},
         {"Nota a Claude", icon("text", 22), false, [this] { sendNote(); }},
         {"Referencia por ID", icon("photo", 22), false, [this] { sendID(); }},
+        {"Vaciar nivel mío", icon("trash", 22), false, [this] { blankLevel(); }},
         {"Actualizar mod", icon("down", 22), false, [this] { if (!link::ready()) return openLink(); notify("Buscando...", NotificationIcon::Loading); update::check(true); }},
         {"Guardar PNG", icon("save", 22), false, [this] { exportPNG(); }},
         {"Pasar al nivel", icon("place", 22), false, [this] { openExport(); }},
@@ -766,6 +767,19 @@ void PaintLayer::sendID() {
         self->notify("Descargando el nivel...", NotificationIcon::Loading);
         link::shareByID(id, [self](Result<> r) {
             if (self->getParent()) self->notify(r.isOk() ? "Referencia enviada" : r.unwrapErr(), r.isOk() ? NotificationIcon::Success : NotificationIcon::Error);
+        });
+    });
+}
+
+void PaintLayer::blankLevel() {
+    InputPopup::open("ID de tu nivel publicado", "", [self = Ref(this)](std::string t) {
+        if (!self->getParent()) return;
+        auto id = numFromString<int>(t).unwrapOr(0);
+        if (id <= 0) return self->notify("Escribe solo el número del nivel", NotificationIcon::Error);
+        self->notify("Buscando el nivel...", NotificationIcon::Loading);
+        link::blank(id, [self](Result<> r) {
+            if (r.isErr()) { if (self->getParent()) self->notify(r.unwrapErr(), NotificationIcon::Error); return; }
+            FLAlertLayer::create("Listo", "En <cy>tus niveles</c> hay uno casi vacio con el mismo nombre.\nPasatelo una vez y subelo: <cg>reemplaza al publicado</c>. Hasta entonces no cambia nada.", "OK")->show();
         });
     });
 }

@@ -19,6 +19,9 @@ void upload(std::string name, std::vector<uint8_t> data, std::function<void(bool
 void share(GJGameLevel* level, std::string const& data, std::string kind, std::function<void(bool)> done);
 // El juego descarga el nivel con ese ID y lo manda como referencia
 void shareByID(int id, std::function<void(geode::Result<>)> done);
+// Prepara en tus niveles un reemplazo casi vacío de un nivel publicado tuyo, para actualizarlo cuando no se puede borrar.
+// Solo crea el nivel local: pasarlo y subirlo lo hace el usuario
+void blank(int id, std::function<void(geode::Result<>)> done);
 // IDs pedidos en pedidos.txt del servidor que todavía no se han mandado; vacío si no hay
 void pending(std::function<void(std::vector<int>)> done);
 void say(GJGameLevel* level, std::string text, std::string id, cocos2d::CCPoint at, std::function<void(bool)> done);

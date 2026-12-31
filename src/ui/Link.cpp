@@ -4,6 +4,7 @@
 #include <Geode/modify/LevelEditorLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
+#include <Geode/binding/GJAccountManager.hpp>
 #include <Geode/binding/LevelDownloadDelegate.hpp>
 #include <Geode/binding/MusicDownloadManager.hpp>
 #include <Geode/binding/SongInfoObject.hpp>
@@ -151,6 +152,7 @@ void share(GJGameLevel* l, std::string const& data, std::string kind, std::funct
 struct Download : LevelDownloadDelegate {
     int id = 0;
     std::function<void(Result<>)> done;
+    std::function<Result<>(GJGameLevel*)> use;           // si no hay, el nivel se manda como referencia
     LevelDownloadDelegate* before = nullptr;
     void end(Result<> r) {
         auto m = GameLevelManager::get();
@@ -160,11 +162,12 @@ struct Download : LevelDownloadDelegate {
     void levelDownloadFinished(GJGameLevel* l) override {
         std::string data = l ? std::string(l->m_levelString) : "";
         if (data.empty()) return end(Err("El juego no pudo leer ese nivel"));
+        if (use) return end(use(l));
         share(l, data, "ref", [this](bool ok) { ok ? end(Ok()) : end(Err("No se pudo enviar al servidor")); });
     }
     void levelDownloadFailed(int) override { end(Err("El juego no encontro ese nivel")); }
 };
-void shareByID(int id, std::function<void(Result<>)> done) {
+static void byID(int id, std::function<Result<>(GJGameLevel*)> use, std::function<void(Result<>)> done) {
     static Download d;                                  // una descarga a la vez
     auto m = GameLevelManager::get();
     static time_t since = 0;                            // si una descarga se quedó colgada, al minuto se olvida
@@ -172,10 +175,37 @@ void shareByID(int id, std::function<void(Result<>)> done) {
     if (d.done || m->m_levelDownloadDelegate) return done(Err("Espera a que termine la otra descarga"));
     since = time(nullptr);
     d.id = id;
+    d.use = std::move(use);
     d.done = std::move(done);
     d.before = nullptr;
     m->m_levelDownloadDelegate = &d;
     m->downloadLevel(id, false, 0);
+}
+void shareByID(int id, std::function<void(Result<>)> done) { byID(id, {}, std::move(done)); }
+void blank(int id, std::function<void(Result<>)> done) {
+    byID(id, [id](GJGameLevel* l) -> Result<> {
+        int me = GJAccountManager::sharedState()->m_accountID;
+        if (me <= 0) return Err("Inicia sesion en tu cuenta de Geometry Dash primero");
+        if (l->m_accountID.value() != me) return Err("Ese nivel no es de tu cuenta");
+        if (l->m_stars.value() > 0) return Err("Ese nivel esta calificado: no se puede cambiar asi");
+        // Unos bloques en alto: se pasa sin tocar nada
+        std::string data = "kS38,1_40_2_125_3_255_11_255_12_255_13_255_4_-1_6_1000_7_1_15_1_18_0_8_1|1_0_2_102_3_255_11_255_12_255_13_255_4_-1_6_1001_7_1_15_1_18_0_8_1|"
+            "1_0_2_102_3_255_11_255_12_255_13_255_4_-1_6_1009_7_1_15_1_18_0_8_1|1_255_2_255_3_255_11_255_12_255_13_255_4_-1_6_1002_5_1_7_1_15_1_18_0_8_1|,"
+            "kA13,0,kA15,0,kA16,0,kA14,,kA6,0,kA7,0,kA17,0,kA18,0,kS39,0,kA2,0,kA3,0,kA8,0,kA4,0,kA9,0,kA10,0,kA11,0;";
+        for (int i = 0; i < 10; i++) data += fmt::format("1,1,2,{},3,225;", 315 + 30 * i);
+        std::string packed = ZipUtils::compressString(data, false, 6, 0);
+        if (packed.empty() || std::string(ZipUtils::decompressString(packed, false, 0)) != data) return Err("No se pudo preparar el nivel");
+        auto n = GameLevelManager::get()->createNewLevel();
+        if (!n) return Err("No se pudo crear el nivel");
+        n->m_levelName = l->m_levelName;            // mismo nombre y mismo ID: el servidor lo toma como actualización
+        n->m_levelID = id;
+        n->m_levelVersion = l->m_levelVersion + 1;
+        n->m_originalLevel = l->m_originalLevel.value();
+        n->m_levelDesc = "Tml2ZWwgcmV0aXJhZG8=";          // "Nivel retirado"
+        n->m_levelString = packed;
+        n->m_unlisted = true;
+        return Ok();
+    }, std::move(done));
 }
 void pending(std::function<void(std::vector<int>)> done) {
     fetch("pedidos.txt", [done](Result<std::string> r) {
