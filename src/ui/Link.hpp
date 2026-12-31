@@ -9,6 +9,10 @@ bool ready();                                       // hay dirección https y cl
 void list(std::function<void(geode::Result<std::vector<Item>>)> done);          // animaciones guardadas, la más nueva primero
 void fetch(std::string name, std::function<void(geode::Result<std::string>)> done);
 // Desde ahora las pruebas de este nivel se envían (si está activado en los ajustes)
+// Pone en el nivel la canción que acompaña al archivo (<nombre>.mp3), si la hay. Una canción elegida por el
+// usuario no se cambia: el resultado es Kept
+enum class Song { None, Set, Kept };
+void song(GJGameLevel* level, std::string const& file, std::function<void(geode::Result<Song>)> done);
 void follow(GJGameLevel* level, std::string const& file);
 void upload(std::string name, std::vector<uint8_t> data, std::function<void(bool)> done = {});
 // Manda un nivel como referencia: una línea JSON con sus datos y luego el nivel tal como lo guarda el juego

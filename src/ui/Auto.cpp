@@ -120,7 +120,12 @@ class Runner : public CCNode {
                 link::fetch(stem + ".toques.json", [self, text = level.unwrap()](Result<std::string> taps) {
                     if (!self->getParent()) return;
                     if (taps.isErr() || !s_bot.load(taps.unwrap())) { self->say("Ese nivel no trae los toques para jugarlo solo", NotificationIcon::Error); return self->idle(15); }
-                    self->put(text);
+                    // Sin audio la prueba sirve igual
+                    link::song(self->m_lel->m_level, self->m_name, [self, text](Result<link::Song> r) {
+                        if (!self->getParent()) return;
+                        if (r.isErr()) self->say(r.unwrapErr(), NotificationIcon::Warning);
+                        self->put(text);
+                    });
                 });
             });
         });

@@ -5,7 +5,10 @@
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/LevelDownloadDelegate.hpp>
+#include <Geode/binding/MusicDownloadManager.hpp>
+#include <Geode/binding/SongInfoObject.hpp>
 #include <Geode/utils/async.hpp>
+#include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
 #include <asp/time/Duration.hpp>
 
@@ -199,6 +202,39 @@ void note(GJGameLevel* l, std::string text, CCPoint at, std::function<void(bool)
 void automatic(bool on) { s_auto = on; }
 void skipFrame() { s_skip = true; }
 
+void song(GJGameLevel* level, std::string const& file, std::function<void(Result<Song>)> done) {
+    if (!level || file.size() < 8 || !file.ends_with(".gdanim")) return done(Ok(Song::None));
+    auto name = file.substr(0, file.size() - 7) + ".mp3";
+    async::spawn(request().get(setting("servidor") + "/niveles/" + name), [level = Ref(level), name, done](web::WebResponse res) {
+        if (res.code() == 404) return done(Ok(Song::None));
+        if (!res.ok()) return done(Err(problem(res)));
+        auto const& d = res.data();
+        bool mp3 = d.size() > 1000 && ((d[0] == 'I' && d[1] == 'D' && d[2] == '3') || (d[0] == 0xFF && (d[1] & 0xE0) == 0xE0));
+        if (!mp3) return done(Err("El audio del servidor no es un MP3"));
+        auto mine = [](int id) { return Mod::get()->getSavedValue<bool>("cancion-" + std::to_string(id), false); };
+        if (level->m_songID > 0 && !mine(level->m_songID)) return done(Ok(Song::Kept));
+        // El número sale del contenido: otro audio es otro número. Entre 9.000.000 y 9.899.999 no hay canciones de Newgrounds
+        // ni de la biblioteca del juego; si aun así hay un archivo que no puso el mod, se busca otro hueco
+        uint32_t h = 2166136261u;
+        for (auto c : d) h = (h ^ c) * 16777619u;
+        int id = 9000000 + int(h % 900000);
+        auto m = MusicDownloadManager::sharedState();
+        std::error_code ec;
+        std::filesystem::path path;
+        for (int i = 0;; i++, id++) {
+            if (i == 20) return done(Err("No hay sitio para guardar el audio"));
+            path = std::string(m->pathForSong(id));
+            if (mine(id) || !std::filesystem::exists(path, ec)) break;
+        }
+        if (auto w = file::writeBinary(path.string(), d); w.isErr()) return done(Err("No se pudo guardar el audio"));
+        Mod::get()->setSavedValue("cancion-" + std::to_string(id), true);
+        if (auto info = SongInfoObject::create(id, name.substr(0, name.size() - 4), "Claude", 0, float(d.size()) / 1048576.f, "", 0, "", false, 0, 0))
+            m->m_songObjects->setObject(info, std::to_string(id));
+        level->m_songID = id;
+        level->m_songIDs = "";
+        done(Ok(Song::Set));
+    });
+}
 void follow(GJGameLevel* level, std::string const& file) {
     if (level) Mod::get()->setSavedValue(key(level), file);
 }

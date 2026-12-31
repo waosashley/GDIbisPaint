@@ -723,6 +723,11 @@ void PaintLayer::placeText(std::string data, std::string source) {
             if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
             link::follow(self->m_lel->m_level, source);
             self->notify(fmt::format("{} objetos colocados. Prueba el nivel desde el inicio", r.unwrap()), NotificationIcon::Success);
+            if (link::ready()) link::song(self->m_lel->m_level, source, [](Result<link::Song> r) {
+                if (r.isErr()) return Notification::create(r.unwrapErr(), NotificationIcon::Error)->show();
+                if (r.unwrap() == link::Song::Set) Notification::create("Audio puesto en el nivel", NotificationIcon::Success)->show();
+                if (r.unwrap() == link::Song::Kept) Notification::create("Se dejo la cancion que ya tenia el nivel", NotificationIcon::Info)->show();
+            });
             self->closeEditor();
         });
 }

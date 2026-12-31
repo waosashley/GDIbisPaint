@@ -57,5 +57,6 @@ En los ajustes del mod se ponen la dirección `https` y la clave de un servidor 
 
 - **Nivel de Claude**: descarga y coloca un `.gdanim`. Las pruebas de ese nivel se envían (recorrido, toques, muerte, tirones).
 - **Autoprueba**: en un nivel vacío del editor, trae el último nivel, lo juega con su `.toques.json` y envía capturas.
+- **Audio**: si junto al nivel hay `<nombre>.mp3`, el mod lo guarda y lo pone como canción (no cambia una que ya hayas elegido).
 - **Referencias**: el botón de la página de un nivel, o su ID, lo mandan al servidor; `tools/analiza_nivel.py` resume su ritmo
   y sus obstáculos para sacar ideas, no para copiar su colocación. **Nota a Claude** manda un comentario sobre la parte que se ve.
