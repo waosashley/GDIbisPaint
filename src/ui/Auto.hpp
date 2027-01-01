@@ -7,4 +7,5 @@ namespace autotest {
 bool active(LevelEditorLayer* lel);
 void start(LevelEditorLayer* lel, bool play);     // play: jugarlo solo; si no, solo tenerlo al día
 void stop(LevelEditorLayer* lel);
+void bring(LevelEditorLayer* lel, std::string const& name);     // pone una vez el nivel elegido; apaga el modo en vivo
 }

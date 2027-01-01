@@ -85,6 +85,8 @@ class Runner : public CCNode {
     bool m_oldIgnore = false;
     bool m_play = true;
     std::string m_name, m_seen;
+    std::string m_only;                         // un nivel elegido de la lista: se pone una vez y termina
+    float m_notice = 0;
     std::vector<paint::Image> m_shots;
 
     void say(std::string const& t, NotificationIcon i = NotificationIcon::Info) { Notification::create(t, i, 2)->show(); }
@@ -94,11 +96,18 @@ class Runner : public CCNode {
         Mod::get()->setSavedValue(saved("visto"), m_seen);
     }
     void idle(float wait) { m_state = State::Wait; m_timer = wait; }
+    // Un nivel elegido a mano no se reintenta solo: se dice por qué no se puso, en una ventana que no se pierda
+    void failed(std::string const& why) {
+        if (m_only.empty()) { say(why, NotificationIcon::Error); return idle(15); }
+        FLAlertLayer::create("No se puso el nivel", why, "OK")->show();
+        quit();
+    }
 
     // Primero los niveles que se hayan pedido por ID (uno por vuelta), luego lo nuevo que haya para probar
     void look() {
         if (m_lel->m_playbackMode != PlaybackMode::Not) return idle(2);     // está probando el nivel: se espera
         m_state = State::Busy;
+        if (!m_only.empty()) return chosen();
         link::pending([self = Ref(this)](std::vector<int> ids) {
             if (!self->getParent()) return;
             if (ids.empty()) return self->newest();
@@ -110,6 +119,16 @@ class Runner : public CCNode {
                 self->say(r.isOk() ? fmt::format("Referencia {} enviada", id) : r.unwrapErr(), r.isOk() ? NotificationIcon::Success : NotificationIcon::Error);
                 self->idle(12);
             });
+        });
+    }
+    void chosen() {
+        m_name = m_only;
+        m_notice = 0;
+        say("Descargando " + m_name, NotificationIcon::Loading);
+        link::fetch(m_name, [self = Ref(this)](Result<std::string> level) {
+            if (!self->getParent()) return;
+            if (level.isErr()) return self->failed(level.unwrapErr());
+            self->withSong(level.unwrap());
         });
     }
     void newest() {
@@ -157,11 +176,13 @@ class Runner : public CCNode {
         return true;
     }
     void withSong(std::string const& text) {
+        m_busy = 0;
         if (m_lel->m_playbackMode != PlaybackMode::Not) { m_seen.clear(); return idle(2); }
         size_t n = m_lel->m_objects->count(), undo = m_lel->m_undoObjects->count();
         bool mine = n == m_placed && !undo;
         if (n && !mine && !(n == m_safeCount && undo == m_safeUndo)) {
             if (!backup()) {
+                if (!m_only.empty()) return failed("No se pudo guardar la copia de lo que habia, asi que no se toco nada.");
                 say("No se pudo guardar la copia: no se toca el nivel", NotificationIcon::Error);
                 return autotest::stop(m_lel);
             }
@@ -178,7 +199,7 @@ class Runner : public CCNode {
         // Si se editó mientras bajaba el audio, se vuelve a empezar para copiar también eso
         if (m_lel->m_objects->count() != m_safeCount || m_lel->m_undoObjects->count() != m_safeUndo) { m_seen.clear(); return idle(2); }
         paint::AnimInfo a;
-        if (!paint::readAnim(text, a)) { say("El nivel descargado no es valido", NotificationIcon::Error); return idle(15); }
+        if (!paint::readAnim(text, a)) return failed("El nivel descargado no es valido");
         if (m_lel->m_objects->count()) {
             m_lel->m_editorUI->deselectAll();
             m_lel->removeAllObjects();
@@ -189,8 +210,9 @@ class Runner : public CCNode {
         m_lel->m_redoObjects->removeAllObjects();
         m_safeCount = m_placed; m_safeUndo = 0;
         remember();
-        if (r.isErr()) { say(r.unwrapErr(), NotificationIcon::Error); return idle(15); }
+        if (r.isErr()) return failed(r.unwrapErr());
         link::follow(m_lel->m_level, m_name);
+        if (!m_only.empty()) { say(fmt::format("Nivel puesto: {} objetos", r.unwrap()), NotificationIcon::Success); return quit(); }
         m_length = a.seconds;
         if (!m_play) { say("Nivel actualizado", NotificationIcon::Success); return idle(6); }
         m_state = State::Ready;
@@ -246,6 +268,11 @@ public:
         if (play && !m_play) m_seen.clear();            // para que juegue también lo que ya está puesto
         m_play = play;
     }
+    void beginOnly(std::string const& name) {
+        begin(false);
+        m_seen.clear();
+        m_only = name;
+    }
     ~Runner() override { s_bot.on = false; link::automatic(false); }
     void restore() {
         if (!s_bot.on) return;
@@ -263,6 +290,7 @@ public:
     void update(float dt) override {
         if (m_state == State::Busy) {           // sin respuesta en tres minutos: se vuelve a intentar
             if ((m_busy += dt) > 200) { m_busy = 0; idle(10); }
+            if (!m_only.empty() && (m_notice += dt) > 5) { m_notice = 0; say("Sigue descargando...", NotificationIcon::Loading); }
             return;
         }
         m_busy = 0;
@@ -296,6 +324,12 @@ void start(LevelEditorLayer* lel, bool play) {
     Ref<Runner> r = old ? old : Runner::create(lel);
     r->begin(play);
     if (!old) lel->addChild(r);
+}
+void bring(LevelEditorLayer* lel, std::string const& name) {
+    stop(lel);                                  // el modo en vivo lo cambiaría luego por el más nuevo
+    Ref<Runner> r = Runner::create(lel);
+    r->beginOnly(name);
+    lel->addChild(r);
 }
 void stop(LevelEditorLayer* lel) { if (auto r = find(lel)) r->quit(); }
 }

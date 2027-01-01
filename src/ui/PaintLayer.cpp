@@ -822,12 +822,14 @@ void PaintLayer::openLink() {
             if (v.size() == 8) break;
             v.push_back({it.name.substr(0, it.name.size() - 7), nullptr, v.empty(), [self, name = it.name] {
                 if (!self->getParent()) return;
-                self->notify("Descargando...", NotificationIcon::Loading);
-                link::fetch(name, [self, name](Result<std::string> r) {
-                    if (!self->getParent()) return;
-                    if (r.isErr()) return self->notify(r.unwrapErr(), NotificationIcon::Error);
-                    self->placeText(r.unwrap(), name);
-                });
+                // Se confirma antes de descargar y se cierra el menú: la descarga va con el editor y no se pierde
+                createQuickPopup("Nivel de Claude",
+                    "Se pondra <cy>" + name.substr(0, name.size() - 7) + "</c> y <cr>reemplazara todo este nivel</c>.\nSi hay algo tuyo, antes guarda <cg>una copia</c> en tus niveles.",
+                    "Cancelar", "Poner", [self, name](auto, bool yes) {
+                        if (!yes || !self->getParent()) return;
+                        autotest::bring(self->m_lel, name);
+                        self->closeEditor();
+                    });
             }});
         }
         GridPopup::open("Niveles de Claude", std::move(v), 2, true);
